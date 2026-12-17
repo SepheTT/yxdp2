@@ -721,7 +721,9 @@ def confirm_document(path, doc_id, reviewer, get_conn, service, *, prepare_page=
                 _review_page(path.parent, approval["identity"], page, service)
             page["confirmed_by"] = reviewer
         if prepare_document is not None:
-            prepare_document(approval)
+            outcome = prepare_document(approval)
+            if outcome is not None:
+                return outcome
         if prepare_page is not None:
             for page in approval["pages"]:
                 prepare_page(approval, page)
@@ -813,7 +815,7 @@ def _prepare_checked_text(args, get_conn, service):
 
 
 def _confirm_checked_text(args, get_conn, service):
-    from app.services.document_page_repair_checked_text import METHOD, SpliceReviewError, text_layout
+    from app.services.document_page_repair_checked_text import METHOD, SpliceReviewError, check_image, text_layout
     from app.services.document_page_repair_review import ReviewError, review_task
     from app.services.document_page_repair_whole_page import seal_approval, validate_checked_draft
 
@@ -822,23 +824,29 @@ def _confirm_checked_text(args, get_conn, service):
     def prepare(approval):
         if approval.get("approval_version") != "page_text_repair/v2":
             raise RunError("page_repair_checked_text_unconfirmed_v2_required")
-        for page in approval["pages"]:
-            folder = _page_folder(args.manifest.parent, args.doc_id, page["page_no"])
-            page["evidence_method"] = METHOD
-            page["checked_text"] = _read_json((folder / "checked-text-r2.json").read_bytes())
-            try:
-                page["image_layout"] = text_layout(page)
-            except (AttributeError, KeyError, TypeError) as exc:
-                raise ReviewError("page_repair_image_coverage_incomplete") from exc
-            png = (folder / "original.png").read_bytes()
-            try:
-                validate_checked_draft(page, png)
-            except SpliceReviewError as exc:
-                emit("checked_splice_rejected", {"page_no": page["page_no"], "findings": exc.findings})
-                raise
-            originals[page["page_no"]] = png
-        with read_connection(get_conn) as conn:
-            service.freeze_checked_slices(conn, approval)
+        try:
+            for page in approval["pages"]:
+                folder = _page_folder(args.manifest.parent, args.doc_id, page["page_no"])
+                page["evidence_method"] = METHOD
+                page["checked_text"] = _read_json((folder / "checked-text-r2.json").read_bytes())
+                png = (folder / "original.png").read_bytes()
+                check_image(png, page)
+                if page.get("coverage") != [] or page.get("body_blocks") != []:
+                    try:
+                        page["image_layout"] = text_layout(page)
+                    except (AttributeError, KeyError, TypeError) as exc:
+                        raise ReviewError("page_repair_image_coverage_incomplete") from exc
+                    validate_checked_draft(page, png)
+                originals[page["page_no"]] = png
+            with read_connection(get_conn) as conn:
+                service.freeze_checked_slices(conn, approval)
+            for page in approval["pages"]:
+                validate_checked_draft(page, originals[page["page_no"]])
+            if service.checked_write_count(approval) == 0:
+                return {"doc_id": args.doc_id, "status": "no_writes", "write_count": 0}
+        except SpliceReviewError as exc:
+            emit("checked_splice_rejected", {"page_no": page["page_no"], "findings": exc.findings})
+            raise
 
     def seal(approval, page):
         task = review_task(approval["identity"], page["page_no"], page["image_layout"])
@@ -856,7 +864,7 @@ def run_approved(mode, manifest, get_conn, service):
     if mode == "rollback":
         approvals.reverse()
     successful = {
-        "execute": {"activated", "already_activated"},
+        "execute": {"activated", "already_activated", "no_writes"},
         "verify": {"verified", "already_rolled_back"},
         "rollback": {"rolled_back", "already_rolled_back", "not_activated"},
     }[mode]

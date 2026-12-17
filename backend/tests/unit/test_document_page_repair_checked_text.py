@@ -396,13 +396,23 @@ class CheckedTextTest(unittest.TestCase):
         page["body_blocks"][0]["text"] = "原图补行\n2μg"
         self.assertTrue(checked.verify_destinations(page)["final_text"].startswith("原图补行"))
 
+    def refresh_fixture_evidence(self, page, ir, qwen):
+        evidence = page["checked_text"]
+        evidence["old_units"] = checked.old_units(
+            {"blocks": service._ordered_blocks(ir, page["page_no"])}, page["render"])
+        evidence["qwen"] = reader_receipts(page["render"], qwen, "", (checked.MODEL, "unused"))[0]
+        differences, omissions, _ = checked.prepare_evidence(page)
+        evidence.update(differences=differences, omissions=omissions)
+        page["confirmed_text"] = "\n\n".join(row["text"] for row in page["body_blocks"])
+        page["confirmed_sha256"] = service.text_sha256(page["confirmed_text"])
+
     def test_identical_neighbors_cannot_be_swapped_duplicated_or_moved(self):
         _, approval, ir = approval_fixture()
         page = approval["pages"][0]
         ir["blocks"][2]["text"] = "邻段一"
-        page["checked_text"]["old_units"] = checked.old_units(
-            {"blocks": service._ordered_blocks(ir, 2)}, page["render"])
         page["coverage"][2]["text"] = page["body_blocks"][2]["text"] = "邻段一"
+        page["checked_text"]["rapidocr"]["lines"][2]["text"] = "邻段一"
+        self.refresh_fixture_evidence(page, ir, "2 mL\n邻段一\n邻段一")
         v2.freeze_checked_slice(ir, page)
         self.assertEqual([row["block_id"] for row in page["checked_writes"]], ["old-2-1"])
 
@@ -483,7 +493,11 @@ class CheckedTextTest(unittest.TestCase):
         table = {"table_id": "active-table", "page_no": 2, "page_order_index": 4,
                  "caption": ["原表题"], "bbox": [45, 760, 250, 850],
                  "bbox_space": "mineru_normalized_1000"}
-        ir["tables"] = [table]
+        ir["tables"] = [{**table, "caption_block_ids": ["caption"]}]
+        ir["blocks"].append({"block_id": "caption", "page_no": 2, "page_order_index": 4,
+                             "bbox": table["bbox"], "bbox_space": table["bbox_space"],
+                             "role_hint": "table_caption", "text": "原表题"})
+        self.refresh_fixture_evidence(page, ir, "2 mL\n邻段一\n邻段二\n原表题")
         row = {"region_id": "table-proof", "bbox": table["bbox"], "kind": "table",
                "column": "one", "order": 4, "text": "原表题",
                "target_id": table["table_id"], "association": table["table_id"]}
@@ -566,6 +580,53 @@ class CheckedTextTest(unittest.TestCase):
         self.assertEqual(result["pages"], [2, 4])
         saved = ops.read_manifest(manifest.read_bytes())["documents"][0]
         service._check_approval(saved)
+
+    def test_zero_write_checked_confirmation_leaves_manifest_unsigned(self):
+        png, approval, ir = approval_fixture()
+        manifest = self.root / "manifest.json"
+        for page in approval["pages"]:
+            folder = ops._page_folder(self.root, "doc", page["page_no"])
+            folder.mkdir(parents=True)
+            (folder / "original.png").write_bytes(png)
+            (folder / "checked-text-r2.json").write_text(json.dumps(page.pop("checked_text")), encoding="utf-8")
+            page.update(coverage=[], body_blocks=[], confirmed_by=None)
+        manifest.write_text(json.dumps({"schema": ops.MANIFEST_SCHEMA, "documents": [approval]}), encoding="utf-8")
+        unsigned = manifest.read_bytes()
+        args = SimpleNamespace(manifest=manifest, doc_id="doc", reviewer="签署人")
+        dependencies = {block["block_id"] for block in ir["blocks"]}
+        with (patch.object(ops, "_review_v2_page"), patch.object(service, "_document"),
+              patch.object(service, "_baseline", return_value=(approval["identity"], {"document_ir": ir}, None)),
+              patch.object(v2, "supplement_dependencies", return_value=dependencies),
+              patch.object(whole, "seal_approval") as seal, patch.object(service, "preflight_document") as preflight):
+            outcome = ops._confirm_checked_text(args, connect, service)
+        self.assertEqual(outcome, {"doc_id": "doc", "status": "no_writes", "write_count": 0})
+        self.assertEqual(manifest.read_bytes(), unsigned)
+        seal.assert_not_called()
+        preflight.assert_not_called()
+
+    def test_execute_zero_write_checked_approval_creates_no_request(self):
+        png, approval, ir = approval_fixture()
+        dependencies = {block["block_id"] for block in ir["blocks"]}
+        with patch.object(v2, "supplement_dependencies", return_value=dependencies):
+            for page in approval["pages"]:
+                v2.partition_checked_page(ir, page)
+                v2.freeze_checked_slice(ir, page)
+            for page in approval["pages"]:
+                self.seal(approval, page, png)
+            approval["confirmation_hash"] = service.confirmation_hash(approval)
+            self.assertEqual(service._derive_ir(ir, approval)["blocks"], ir["blocks"])
+        with (connect() as conn, patch.object(service, "_document"),
+              patch.object(service, "_check_current_source"), patch.object(service, "_get_repair", return_value=None),
+              patch.object(service, "_prepare", return_value=(approval["identity"], {"document_ir": ir})),
+              patch.object(conn, "commit", create=True), patch.object(conn, "rollback", create=True),
+              patch.object(service, "_write_repair") as write,
+              patch.object(service.requests, "create_ingest_request") as request,
+              patch("app.services.canonical_ingest_service.run_canonical_ingest") as activate):
+            outcome = service.execute_document(conn, approval)
+        self.assertEqual((outcome["status"], outcome["write_count"]), ("no_writes", 0))
+        write.assert_not_called()
+        request.assert_not_called()
+        activate.assert_not_called()
 
     def test_checked_package_refuses_old_default_reader_and_confirmation(self):
         _, approval, _ = approval_fixture()

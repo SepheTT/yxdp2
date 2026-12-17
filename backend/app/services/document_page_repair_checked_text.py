@@ -297,11 +297,11 @@ def _custom_overlap(text, raw, new_raw, row, start, end, new_start, new_end):
     return start, end
 
 
-def _apply_differences(old, new, differences, decisions):
+def _apply_differences(old, new, differences, decisions, *, edits=None):
     raw, offsets = old.raw_and_offsets()
     new_raw, new_offsets = new.raw_and_offsets()
     pieces = []
-    cursor = 0
+    cursor = length = 0
     for row in differences:
         a, b = row["old_span"]
         c, d = row["qwen_span"]
@@ -342,6 +342,11 @@ def _apply_differences(old, new, differences, decisions):
         if a == b and (suffix := _paired_suffix((raw, offsets), (new_raw, new_offsets), old_left, new_right, b, d)):
             end, literal = suffix
             right += literal
+        length += start - cursor
+        replacement_end = length + len(left) + len(text) + len(right)
+        if edits is not None:
+            edits.append((start, end, length, replacement_end, decision, row["old_unit_ids"]))
+        length = replacement_end
         pieces.extend(piece for piece in (raw[cursor:start], left, text, right) if piece)
         cursor = end
     pieces.append(raw[cursor:])
@@ -386,14 +391,20 @@ def splice_findings(text, boundaries):
     return list(findings.values())
 
 
-def assemble_checked_text(old, new, differences, decisions, style):
-    raw, boundaries = _apply_differences(old, new, differences, decisions)
+def assemble_checked_text(old, new, differences, decisions, style, *, trace=None):
+    edits = [] if trace is not None else None
+    raw, boundaries = _apply_differences(old, new, differences, decisions, edits=edits)
+    if trace is not None:
+        trace.append((old.raw_and_offsets()[0], raw, edits))
     final = _format_checked_text(raw, style)
     if final != raw:
         # Transfer joins through the declared display convention. The draft is
         # still built solely from source ranges and explicit decisions.
         offsets = []
-        for _, a, b, c, d in SequenceMatcher(None, raw, final, autojunk=False).get_opcodes():
+        formatting = SequenceMatcher(None, raw, final, autojunk=False).get_opcodes()
+        if trace is not None:
+            trace.append((raw, final, [(a, b, c, d, None, []) for tag, a, b, c, d in formatting if tag != "equal"]))
+        for _, a, b, c, d in formatting:
             offsets.extend(c + min(offset - a, d - c) for offset in boundaries if a <= offset < b)
         if len(raw) in boundaries:
             offsets.append(len(final))
@@ -433,7 +444,7 @@ def _proof_entry(entries, row):
     return entries[index]
 
 
-def apply_page_proof(page, draft, lines):
+def apply_page_proof(page, draft, lines, *, trace=None):
     """Replay image-backed character ranges against the assembled page draft."""
     evidence = page["checked_text"]
     try:
@@ -451,7 +462,7 @@ def apply_page_proof(page, draft, lines):
         for row in evidence["line_adjudications"]:
             if "proof_entry" in row:
                 _proof_entry(entries, row)
-        pieces, joins = [], []
+        pieces, joins, edits = [], [], []
         cursor = length = 0
         for row in rows:
             _check_decision(row, lines)
@@ -468,6 +479,7 @@ def apply_page_proof(page, draft, lines):
             length += len(unchanged)
             if before != after:
                 joins.extend((length, length + len(after)))
+                edits.append((start, end, length, length + len(after), row, []))
             length += len(after)
             cursor = end
         if len(used) != len(entries):
@@ -476,6 +488,8 @@ def apply_page_proof(page, draft, lines):
     except (AttributeError, KeyError, TypeError, ValueError) as exc:
         raise ReviewError(ADJUDICATION_ERROR) from exc
     final = "".join(pieces)
+    if trace is not None:
+        trace.append((draft, final, edits))
     return final, splice_findings(final, joins)
 
 
@@ -579,7 +593,7 @@ def _check_decision(row, lines):
                 raise ValueError
 
 
-def _verify_line_dispositions(rows, lines, final):
+def _verify_line_dispositions(rows, lines, final, *, trace=None):
     by_id = {}
     inserts = {}
     covered_ranges = []
@@ -598,7 +612,7 @@ def _verify_line_dispositions(rows, lines, final):
                 if (type(position) is not int or not 0 <= position <= len(final) or position in inserts
                         or not normalize(row["text"])[0]):
                     raise ValueError
-                inserts[position] = row["text"]
+                inserts[position] = row
             elif row["action"] == "dismiss":
                 if row["text"] or not isinstance(row["reason"], str) or not row["reason"].strip():
                     raise ValueError
@@ -614,11 +628,20 @@ def _verify_line_dispositions(rows, lines, final):
     except (AttributeError, IndexError, KeyError, TypeError, ValueError) as exc:
         raise ReviewError(ADJUDICATION_ERROR) from exc
 
-    for position, text in sorted(inserts.items(), reverse=True):
+    original = final
+    for position, row in sorted(inserts.items(), reverse=True):
+        text = row["text"]
         if any(low < position < high for low, high in covered_ranges):
             raise ReviewError(ADJUDICATION_ERROR)
         final = final[:position] + text + final[position:]
         _require_clean_splices(splice_findings(final, [position, position + len(text)]))
+    if trace is not None:
+        edits, shift = [], 0
+        for position, row in sorted(inserts.items()):
+            end = position + shift + len(row["text"])
+            edits.append((position, position, position + shift, end, row, []))
+            shift += len(row["text"])
+        trace.append((original, final, edits))
     if not _missing_lines(lines, final).issubset(by_id):
         raise ReviewError("page_repair_checked_text_ocr_line_undisposed")
     return final
@@ -632,9 +655,9 @@ def text_layout(page):
 def check_image(png, page):
     if sha256_uri(png) != page["render"]["image_sha256"]:
         raise ReviewError("page_repair_image_layout_changed")
-def verify_destinations(page):
-    from app.services.document_page_repair_whole_page import UNKNOWN
 
+
+def reconstruct_checked_text(page, *, trace=None):
     if page.get("structure_operations"):
         raise ReviewError("page_repair_checked_text_structure_change_unsupported")
     evidence = page["checked_text"]
@@ -665,11 +688,18 @@ def verify_destinations(page):
         decision = decisions[row["id"]]
         if decision.get("choice") == "unclear" and decision["text"] != row["old_ir"]:
             raise ReviewError(ADJUDICATION_ERROR)
-    final, findings = assemble_checked_text(old, new, differences, decisions, evidence.get("text_format"))
+    final, findings = assemble_checked_text(old, new, differences, decisions, evidence.get("text_format"), trace=trace)
     _require_clean_splices(findings)
-    final, findings = apply_page_proof(page, final, lines)
+    final, findings = apply_page_proof(page, final, lines, trace=trace)
     _require_clean_splices(findings)
-    final = _verify_line_dispositions(evidence["line_adjudications"], lines, final)
+    final = _verify_line_dispositions(evidence["line_adjudications"], lines, final, trace=trace)
+    return differences, omissions, final
+
+
+def verify_destinations(page):
+    from app.services.document_page_repair_whole_page import UNKNOWN
+
+    differences, omissions, final = reconstruct_checked_text(page)
     actual = "\n".join(row["text"] for row in sorted(page["coverage"], key=lambda row: row["order"]))
     if UNKNOWN.search(actual) or checked_literal(actual) != checked_literal(final):
         raise ReviewError("page_repair_checked_text_destination_changed")

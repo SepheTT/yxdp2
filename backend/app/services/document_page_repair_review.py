@@ -249,17 +249,17 @@ def check_page_destinations(page, coverage, regions):
     from app.services.document_page_repair_checked_text import METHOD
 
     checked = page.get("evidence_method") == METHOD
-    kinds = KINDS | {"deferred"} if checked else KINDS
+    kinds = KINDS | {"deferred", "unlocated"} if checked else KINDS
     orders = set()
     for row in coverage.values():
         kind, order = row.get("kind"), row.get("order")
-        if (not _string(kind) or kind not in kinds or not _string(row.get("target_id"))
+        if (not _string(kind) or kind not in kinds or (row.get("target_id") is not None if kind == "unlocated" else not _string(row.get("target_id")))
                 or not isinstance(row.get("text"), str) or not _string(row.get("column"))
                 or type(order) is not int or order < 1 or order in orders
                 or (kind in {"body", "protected_body", "header", "footer", "table_note"} and not _string(row["text"]))
                 or (kind in {"table", "table_note", "figure"} and not _string(row.get("association")))):
             raise ReviewError("page_repair_region_destination_unverified")
-        if kind == "deferred" and not _string(row.get("reason")):
+        if kind in {"deferred", "unlocated"} and not _string(row.get("reason")):
             raise ReviewError("page_repair_region_destination_unverified")
         orders.add(order)
         if row["kind"] == "decoration" and (not _string(row.get("reason")) or literal(row["text"])):

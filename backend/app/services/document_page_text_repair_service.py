@@ -451,13 +451,26 @@ def load_review_page(conn, identity: dict, page_no: int, *, v2: bool = False, ch
 
 
 def freeze_checked_slices(conn, approval):
-    from app.services.document_page_repair_v2 import freeze_checked_slice
+    from app.services.document_page_repair_v2 import freeze_checked_slice, partition_checked_page
 
     identity = approval["identity"]
     document = _document(conn, identity["doc_id"])
     _, loaded, _ = _baseline(conn, document, identity, v2=True)
     for page in approval["pages"]:
-        freeze_checked_slice(loaded["document_ir"], page, loaded.get("raw_ocr_payload"))
+        ir, raw_ocr = loaded["document_ir"], loaded.get("raw_ocr_payload")
+        if page.get("coverage") == [] and page.get("body_blocks") == []:
+            partition_checked_page(ir, page, raw_ocr)
+        freeze_checked_slice(ir, page, raw_ocr)
+
+
+def checked_write_count(approval):
+    """Return a count only for a wholly checked document."""
+    from app.services.document_page_repair_checked_text import METHOD
+
+    pages = approval["pages"]
+    if pages and all(page.get("evidence_method") == METHOD for page in pages):
+        return sum(len(page["checked_writes"]) for page in pages)
+    return None
 
 
 def _has_page(item: dict, page_no: int) -> bool:
@@ -1193,6 +1206,9 @@ def execute_document(conn, approval: dict) -> dict:
             return _verify_after_activation(conn, approval, success_status="already_activated")
 
         _, loaded = _prepare(conn, document, approval)
+        if checked_write_count(approval) == 0:
+            conn.commit()
+            return _result(approval, "no_writes", write_count=0)
         if not repair:
             _write_repair(conn, repair_id, approval, loaded)
         if request and request["request_status"] == contract.REQUEST_RUNNING:
