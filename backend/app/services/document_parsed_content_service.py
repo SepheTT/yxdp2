@@ -24,6 +24,7 @@ from app.core.storage import FileResolverError, require_local_path
 from app.services.document_ir_repository_service import DocumentIrRepositoryError, load_document_ir
 from app.services.document_failed_table_repair_service import table_repair_candidates as detect_suspected_table_candidates
 from app.services.document_parse_orchestrator_service import load_document_table_preview
+from app.services.document_structure_contract import page_order_at
 from app.services.document_retrieval_diagnostics_service import (
     DocumentRetrievalDiagnosticsError,
     load_active_structural_snapshot,
@@ -227,7 +228,7 @@ def _canonical_items(
                 "kind": "table",
                 "id": table.get("table_id"),
                 "page_no": _page(table.get("page_no")),
-                "page_order_index": table.get("page_order_index"),
+                "page_order_index": page_order_at(table, table.get("page_no")),
                 "order_index": table.get("order_index"),
                 "caption": table.get("caption") or [],
                 "footnote": table.get("footnote") or [],

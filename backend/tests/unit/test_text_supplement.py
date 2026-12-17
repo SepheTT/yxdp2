@@ -420,7 +420,8 @@ class RoundTwoContractTests(unittest.TestCase):
                     [u["unit_id"] for u in page1],
                     ["a", "b", new["block_id"], "t"] if relation == "before" else ["a", "b", "t", new["block_id"]],
                 )
-                self.assertEqual([u["page_order_index"] for u in page2], [0, 1])
+                self.assertEqual([u["page_order_index"] for u in page2], [0, 2])
+                self.assertEqual(result["tables"][0]["page_order_index"], 3)
 
     def test_before_gap_validates_both_sides_and_cannot_duplicate_after_spelling(self):
         base = ir()
