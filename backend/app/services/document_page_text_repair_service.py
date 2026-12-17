@@ -450,6 +450,16 @@ def load_review_page(conn, identity: dict, page_no: int, *, v2: bool = False, ch
     return result
 
 
+def freeze_checked_body_orders(conn, approval):
+    from app.services.document_page_repair_v2 import freeze_checked_body_order
+
+    identity = approval["identity"]
+    document = _document(conn, identity["doc_id"])
+    _, loaded, _ = _baseline(conn, document, identity, v2=True)
+    for page in approval["pages"]:
+        freeze_checked_body_order(loaded["document_ir"], page, loaded.get("raw_ocr_payload"))
+
+
 def _has_page(item: dict, page_no: int) -> bool:
     return page_no in (item.get("page_numbers") or [item.get("page_no")])
 
@@ -698,6 +708,8 @@ def _derive_ir(ir: dict, approval: dict, raw_ocr: dict | None = None, page_pixel
                 "approval_version": review_v2.VERSION, "confirmation_hash": approval["confirmation_hash"],
                 "source_sha256": approval["identity"]["source_sha256"], "agreement": page["agreement"],
             }
+            if "checked_body_order" in page:
+                manifest[str(page["page_no"])]["checked_body_order"] = page["checked_body_order"]
         result["page_repair_manifest"] = manifest
     else:
         for page in approval["pages"]:

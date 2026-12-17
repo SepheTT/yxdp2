@@ -16,6 +16,7 @@ from app.services import document_page_repair_v2 as v2
 from app.services import document_page_repair_whole_page as whole
 from app.services import document_page_text_repair_service as service
 from app.services.document_distillation_scope import canonical_hash, sha256_uri
+from app.services.document_distillation_ir_service import rebuild_document_ir_derived_fields
 from app.services.document_retrieval_projection_service import rebuild_v3_evidence_text
 from backend.tests.unit.test_document_page_repair_whole_page import reader_receipts
 from backend.tests.unit.test_ops_repair_document_page_text import connect, ops
@@ -91,12 +92,16 @@ class CheckedTextTest(unittest.TestCase):
                                 return_value=b"checked-text-test-secret"))
 
     def seal(self, approval, page, png):
+        for draft in approval["pages"]:
+            draft.setdefault("checked_body_order", [])
         task = review.review_task(approval["identity"], page["page_no"], page["image_layout"])
         page.update(whole.seal_approval(task, page, approval=approval, png=png))
 
     def test_multi_page_seal_preserves_old_evidence_and_reissues_edited_body_ids(self):
         png, approval, base = approval_fixture()
         baseline = copy.deepcopy(base)
+        for page in approval["pages"]:
+            v2.freeze_checked_body_order(base, page)
         for page in approval["pages"]:
             self.seal(approval, page, png)
         approval["confirmation_hash"] = service.confirmation_hash(approval)
@@ -200,6 +205,8 @@ class CheckedTextTest(unittest.TestCase):
                 with self.assertRaisesRegex(review.ReviewError, "adjudication_invalid"):
                     self.seal(changed, changed["pages"][0], png)
 
+        for draft in approval["pages"]:
+            v2.freeze_checked_body_order(base, draft)
         self.seal(approval, page, png)
         task = review.review_task(approval["identity"], 2, page["image_layout"])
         whole.check_sealed_approval(task, page, approval)
@@ -391,7 +398,7 @@ class CheckedTextTest(unittest.TestCase):
         page["body_blocks"][0]["text"] = "原图补行\n2μg"
         self.assertTrue(checked.verify_destinations(page)["final_text"].startswith("原图补行"))
 
-    def test_edited_paragraph_cannot_drop_repeat_or_reorder_neighbors(self):
+    def test_reordered_body_conserves_old_blocks_and_rejects_drop_or_repeat(self):
         _, approval, ir = approval_fixture()
         page = approval["pages"][0]
         regions = {row["region_id"]: row for row in page["image_layout"]["regions"]}
@@ -405,15 +412,111 @@ class CheckedTextTest(unittest.TestCase):
                     review.ReviewError, "old_body_disposition_required"):
                 v2.checked_body_correspondence(page, body, coverage, regions, image, [])
         coverage = copy.deepcopy(original)
-        coverage[page["coverage"][1]["region_id"]]["order"] = 4
-        with self.assertRaisesRegex(review.ReviewError, "old_body_order_changed"):
+        first, second = page["coverage"][1:3]
+        coverage[first["region_id"]]["order"] = 3
+        coverage[second["region_id"]]["order"] = 2
+        mapping = v2.checked_body_correspondence(page, body, coverage, regions, image, [])
+        self.assertEqual([row["new_order"] for row in mapping], [[1], [3], [2]])
+        self.assertEqual([row["adjudication_ids"] for row in mapping], [["d0001"], [], []])
+        coverage["extra"] = {**first, "region_id": "extra", "order": 4}
+        regions["extra"] = {"bbox": [100, 760, 150, 820]}
+        with self.assertRaisesRegex(review.ReviewError, "old_body_disposition_required"):
             v2.checked_body_correspondence(page, body, coverage, regions, image, [])
+
+    def test_resealed_forged_body_mapping_fails_rederivation(self):
+        png, approval, ir = approval_fixture()
+        page = approval["pages"][0]
+        v2.freeze_checked_body_order(ir, page)
+        page["checked_body_order"][0]["new_order"] = [3]
+        self.seal(approval, page, png)
+        with self.assertRaisesRegex(review.ReviewError, "body_order_mapping_changed"):
+            v2.apply_page(ir, page, approval["identity"], sha256_uri("approval"))
+
+    def cell_fixture(self):
+        from io import BytesIO
+
+        png, approval, ir = approval_fixture()
+        page = approval["pages"][0]
+        approval["pages"] = [page]
+        block = ir["blocks"].pop(0)
+        geometry = {key: block[key] for key in ("bbox", "bbox_space", "page_no", "page_order_index")}
+        table = {**geometry, "table_id": "table-1", "row_count": 1, "column_count": 1}
+        cell = {**geometry, "table_id": "table-1", "cell_id": "cell-1", "text": "2mg",
+                "row_index": 1, "column_index": 1, "rowspan": 1, "colspan": 1, "is_header": False}
+        ir.update(tables=[table], table_cells=[cell])
+        ir.update(schema_version="document_ir/v3", source_file_sha256=page["render"]["source_sha256"],
+                  page_semantics="physical_page", parser_backend="test", source_alignment_contract_version="test",
+                  source_fragment_repair_version="test", page_order_contract_version="test")
+        page["body_blocks"].pop(0)
+        page["replace_old_blocks"].clear()
+        page["confirmed_text"] = "邻段一\n\n邻段二"
+        page["confirmed_sha256"] = service.text_sha256(page["confirmed_text"])
+        part = {"row_index": 1, "column_index": 1, "text": "2μg"}
+        page["coverage"][0].update(kind="table", target_id="table-1", association="table-1", table_cell_parts=[part])
+        evidence = page["checked_text"]
+        evidence["old_units"] = checked.old_units({**ir, "blocks": service._ordered_blocks(ir, 2)}, page["render"])
+        evidence["differences"], evidence["omissions"], _ = checked.prepare_evidence(page)
+        with Image.open(BytesIO(png)) as image:
+            crop = {"bbox": [33, 41, 45, 46], "image_sha256": page["render"]["image_sha256"],
+                    "sha256": sha256_uri(review._png(image.crop((33, 41, 45, 46))))}
+        evidence["cell_adjudications"] = [{"cell_id": "cell-1", "cell_sha256": canonical_hash(cell),
+                                         "reviewer": "裁定人", "text": "2μg", "crop": crop}]
+        return png, approval, ir, part
+
+    def test_cell_literal_preserves_identity_and_rebuilds_table(self):
+        png, approval, ir, _ = self.cell_fixture()
+        page = approval["pages"][0]
+        v2.freeze_checked_body_order(ir, page)
+        self.seal(approval, page, png)
+        original = ir["table_cells"][0].copy()
+        self.assertEqual(v2.apply_page(ir, page, approval["identity"], sha256_uri("approval")),
+                         {("checked_cell_text", "table-1")})
+        rebuilt = rebuild_document_ir_derived_fields(ir)
+        cell, = rebuilt["table_cells"]
+        self.assertEqual({key: cell[key] for key in original if key != "text"},
+                         {key: value for key, value in original.items() if key != "text"})
+        self.assertEqual(cell["text"], "2μg")
+        self.assertEqual(rebuilt["table_rows"][0]["text"], "2μg")
+        self.assertEqual(rebuilt["tables"][0]["slot_map"][0]["text"], "2μg")
+        self.assertIn("2μg", rebuilt["tables"][0]["structure_html"])
+
+    def test_cell_literal_can_use_frozen_page_proof(self):
+        png, approval, ir, _ = self.cell_fixture()
+        page = approval["pages"][0]
+        evidence = page["checked_text"]
+        content = json.dumps([{"type": "wrong", "where": "表格首格", "image_text": "2μg"}], ensure_ascii=False)
+        evidence["page_proof"] = {"path": "proof.json", "content": content, "sha256": sha256_uri(content),
+                                  "image_sha256": page["render"]["image_sha256"]}
+        evidence["adjudications"][0]["text"] = "mL"
+        evidence["page_adjudications"] = [{"span": [0, 3], "before": "2mL", "text": "2μg", "proof_entry": 0,
+                                           "basis": [{"bbox": page["coverage"][0]["bbox"]}], "reviewer": "裁定人"}]
+        evidence["cell_adjudications"] = [{"cell_id": "cell-1", "cell_sha256": canonical_hash(ir["table_cells"][0]),
+                                          "proof_entry": 0}]
+        v2.freeze_checked_body_order(ir, page)
+        self.seal(approval, page, png)
+        v2.apply_page(ir, page, approval["identity"], sha256_uri("approval"))
+        self.assertEqual(ir["table_cells"][0]["text"], "2μg")
+
+    def test_cell_literal_rejects_structure_changes_and_missing_adjudication(self):
+        for field, value in (("row_index", 2), ("column_index", 2), ("rowspan", 2), ("colspan", 2),
+                             ("bbox", [10, 10, 20, 20]), ("adjudication", None)):
+            png, approval, ir, part = self.cell_fixture()
+            page = approval["pages"][0]
+            if field == "adjudication":
+                page["checked_text"]["cell_adjudications"].clear()
+            else:
+                part[field] = value
+            v2.freeze_checked_body_order(ir, page)
+            self.seal(approval, page, png)
+            with self.subTest(field=field), self.assertRaisesRegex(review.ReviewError, "requires_structure_repair"):
+                v2.apply_page(ir, page, approval["identity"], sha256_uri("approval"))
 
     def test_same_text_cannot_replace_a_supplement_anchor(self):
         png, approval, ir = approval_fixture()
         page = approval["pages"][0]
-        self.seal(approval, page, png)
         with patch.object(v2, "supplement_dependencies", return_value={"old-2-2"}):
+            v2.freeze_checked_body_order(ir, page)
+            self.seal(approval, page, png)
             with self.assertRaisesRegex(review.ReviewError, "protected_region_unaccounted"):
                 v2.apply_page(copy.deepcopy(ir), page, approval["identity"], sha256_uri("approval"))
             row = page["coverage"][1]
@@ -421,6 +524,7 @@ class CheckedTextTest(unittest.TestCase):
             page["body_blocks"].pop(1)
             page["confirmed_text"] = "2μg\n\n邻段二"
             page["confirmed_sha256"] = service.text_sha256(page["confirmed_text"])
+            v2.freeze_checked_body_order(ir, page)
             self.seal(approval, page, png)
             amended = copy.deepcopy(ir)
             v2.apply_page(amended, page, approval["identity"], sha256_uri("approval"))
@@ -435,7 +539,7 @@ class CheckedTextTest(unittest.TestCase):
             v2.apply_page(ir, page, approval["identity"], sha256_uri("approval"))
 
     def test_cli_validates_all_pages_before_sealing_and_writes_only_after_single_preflight(self):
-        png, approval, _ = approval_fixture()
+        png, approval, ir = approval_fixture()
         manifest = self.root / "manifest.json"
         evidence = {}
         for page in approval["pages"]:
@@ -458,7 +562,13 @@ class CheckedTextTest(unittest.TestCase):
             service._check_approval(document)
             return {"status": "ready"}
 
-        with patch.object(ops, "_review_v2_page"), patch.object(service, "preflight_document", side_effect=preflight) as gate:
+        def freeze(conn, approval):
+            self.assertTrue(conn.read_only)
+            for page in approval["pages"]:
+                v2.freeze_checked_body_order(ir, page)
+
+        with (patch.object(ops, "_review_v2_page"), patch.object(service, "freeze_checked_body_orders", side_effect=freeze),
+              patch.object(service, "preflight_document", side_effect=preflight) as gate):
             with self.assertRaisesRegex(ops.RunError, "needs_adjudication"):
                 ops._confirm_checked_text(args, connect, service)
             gate.assert_not_called()
