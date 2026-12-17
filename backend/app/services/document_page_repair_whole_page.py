@@ -492,22 +492,21 @@ def _check_new_table_grids(operations, first, second):
 
 
 def validate_checked_draft(page, png):
-    from app.services.document_page_repair_checked_text import verify_destinations
-    from app.services.document_page_repair_review import check_rendered_layout
+    from app.services.document_page_repair_checked_text import check_image, text_layout, verify_destinations
+    from app.services.document_page_repair_review import _index
 
-    if sha256_uri(png) != page["render"]["image_sha256"]:
-        raise ReviewError("page_repair_image_layout_changed")
-    check_rendered_layout(png, page)
-    regions = {row["region_id"]: row for row in page["image_layout"]["regions"]}
-    coverage = page.get("coverage")
-    if (not isinstance(coverage, list) or len(coverage) != len(regions)
-            or any(not isinstance(row, dict) or not isinstance(row.get("region_id"), str)
-                   for row in coverage)
-            or {row["region_id"] for row in coverage} != regions.keys()):
-        raise ReviewError("page_repair_image_coverage_incomplete")
-    check_page_destinations(page, {row["region_id"]: row for row in coverage}, regions)
-    _check_text_order(sorted(coverage, key=lambda row: row["order"]),
-                      {name: region["bbox"] for name, region in regions.items()})
+    check_image(png, page)
+    try:
+        if page.get("image_layout") != text_layout(page):
+            raise ReviewError("page_repair_image_layout_changed")
+        regions = {row["region_id"]: row for row in page["image_layout"]["regions"]}
+        if len(regions) != len(page["image_layout"]["regions"]) or any(
+                not box_valid(row["bbox"]) for row in regions.values()):
+            raise ReviewError("page_repair_image_layout_invalid")
+        coverage = _index(page["coverage"], regions, "page_repair_image_coverage_incomplete")
+    except (AttributeError, KeyError, TypeError) as exc:
+        raise ReviewError("page_repair_image_coverage_incomplete") from exc
+    check_page_destinations(page, coverage, regions)
     return verify_destinations(page)
 
 

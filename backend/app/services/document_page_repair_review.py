@@ -180,6 +180,11 @@ def _image_regions(png, *, witnessed_boxes=(), residual=None):
 
 def review_task(identity, page_no, layout):
     """Bind a whole-page proof to this source, page and region layout."""
+    from app.services.document_page_repair_checked_text import LOCATION_VERSION
+
+    if layout.get("version") == LOCATION_VERSION:
+        return {"version": READ_VERSION, "source_sha256": identity["source_sha256"],
+                "page_no": page_no, "layout_sha256": canonical_hash(layout)}
     return {"version": READ_VERSION, "source_sha256": identity["source_sha256"],
             "page_no": page_no, "layout_sha256": canonical_hash(layout),
             "regions": [{"region_id": row["region_id"], "bbox": row["bbox"],
@@ -205,8 +210,11 @@ def _index(rows, expected, code):
 
 
 def check_page_review(identity, page, *, approval=None):
+    from app.services.document_page_repair_checked_text import LOCATION_VERSION, METHOD
+
+    checked = page.get("evidence_method") == METHOD
     layout = page.get("image_layout")
-    if (not isinstance(layout, dict) or layout.get("version") != COVERAGE_VERSION
+    if (not isinstance(layout, dict) or layout.get("version") != (LOCATION_VERSION if checked else COVERAGE_VERSION)
             or layout.get("image_sha256") != page["render"].get("image_sha256")
             or not _digest(layout.get("image_sha256")) or not isinstance(layout.get("regions"), list)):
         raise ReviewError("page_repair_image_layout_required")
@@ -214,11 +222,11 @@ def check_page_review(identity, page, *, approval=None):
     for row in layout["regions"]:
         if (not isinstance(row, dict) or not _string(row.get("region_id"))
                 or row["region_id"] in regions or not box_valid(row.get("bbox"))
-                or not box_valid(row.get("crop_bbox")) or not contains(row["crop_bbox"], row["bbox"])
-                or not _digest(row.get("crop_sha256"))):
+                or not checked and (not box_valid(row.get("crop_bbox")) or not contains(row["crop_bbox"], row["bbox"])
+                                    or not _digest(row.get("crop_sha256")))):
             raise ReviewError("page_repair_image_layout_invalid")
         regions[row["region_id"]] = row
-    if not regions:
+    if not regions and not checked:
         raise ReviewError("page_repair_image_layout_empty")
     coverage = _index(page.get("coverage"), regions, "page_repair_image_coverage_incomplete")
     task = review_task(identity, page["page_no"], layout)

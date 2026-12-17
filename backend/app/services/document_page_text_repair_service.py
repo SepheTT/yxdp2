@@ -738,6 +738,11 @@ def _check_render(pdf, identity, page, v2):
     if meta != page["render"]:
         raise PageTextRepairError("page_repair_render_changed")
     if v2:
+        from app.services.document_page_repair_checked_text import METHOD, check_image
+
+        if page.get("evidence_method") == METHOD:
+            _review_validation(check_image, png, page)
+            return {}
         return _review_validation(review_v2.check_rendered_layout, png, page)
     _check_native_page(pdf, page)
 

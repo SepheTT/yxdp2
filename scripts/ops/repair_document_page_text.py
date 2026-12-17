@@ -24,9 +24,11 @@ bbox 中填写原图上已核对的 [x0,y0,x1,y1]（以整页为基准，每轴 
 无法核对阅读顺序、完整性或表图边界的页暂缓。候选和渲染字段随原包保留。
 --confirm 只读核对原包和数据库，将所选文档的核对人、文本哈希和确认哈希写回本地清单。
 核对稿先用 v2 候选包，逐页执行 --prepare-checked-text --manifest PATH --doc-id ID --page-no N
---checked-qwen-receipt QWEN.json --whole-page-ocr RAPIDOCR.json，写出 checked-text.json 和待裁裁图。
-填写 checked-text.json 的 adjudications（region_id、bbox、text、region_texts、reviewer）和清单的去向、
-正文与旧段处置后，用 --confirm-checked-text --manifest PATH --doc-id ID --reviewer 姓名一次签署。
+--checked-qwen-receipt QWEN.json --whole-page-ocr RAPIDOCR.json，写出 checked-text-r2.json 和待裁裁图。
+在回执的 adjudications 为每项未决文字差异填写 id、text、reviewer、basis（同页 OCR 行或人工定位的 bbox）。
+用 line_adjudications 处置漏行（id、text、reviewer、basis 含原 OCR 行，action 为 covered、insert 或 dismiss；
+covered、insert 的 offset 是裁定差异后、增补前正文的字符位置，dismiss 留空字面并填写 reason）。
+在清单的 coverage 为每个文字去向填写 bbox，补齐正文块和旧段处置后，用 --confirm-checked-text 一次签署。
 核对稿准备和签署均读取指定的回执文件，不发起模型或 OCR 请求。
 v2 整页模式使用两份独立的整页原图转写和 RapidOCR 行，输出逐点核对 JSON 与原图裁块。
 --whole-page-receipts 重放回执。--whole-page-ocr 可重放同一原图的 RapidOCR 回执，
@@ -750,7 +752,8 @@ def _has_checked_text(root, doc_id, page):
     from app.services.document_page_repair_checked_text import METHOD
 
     return (page.get("evidence_method") == METHOD or "checked_text" in page
-            or (_page_folder(root, doc_id, page["page_no"]) / "checked-text.json").exists())
+            or any((_page_folder(root, doc_id, page["page_no"]) / name).exists()
+                   for name in ("checked-text.json", "checked-text-r2.json")))
 
 
 def _prepare_checked_text(args, get_conn, service):
@@ -758,8 +761,8 @@ def _prepare_checked_text(args, get_conn, service):
 
     from PIL import Image
 
-    from app.services.document_page_repair_checked_text import differences
-    from app.services.document_page_repair_review import ReviewError, _image_bounds, check_rendered_layout
+    from app.services.document_page_repair_checked_text import check_image, prepare_evidence
+    from app.services.document_page_repair_review import ReviewError, _image_bounds
 
     manifest = read_manifest(args.manifest.read_bytes())
     approval = next((doc for doc in manifest["documents"] if doc["identity"]["doc_id"] == args.doc_id), None)
@@ -768,43 +771,49 @@ def _prepare_checked_text(args, get_conn, service):
     page = next((row for row in approval["pages"] if row["page_no"] == args.page_no), None)
     if page is None:
         raise RunError("page_repair_page_unavailable")
-    if _has_checked_text(args.manifest.parent, args.doc_id, page):
+    folder = _page_folder(args.manifest.parent, args.doc_id, args.page_no)
+    receipt = folder / "checked-text-r2.json"
+    if "checked_text" in page or receipt.exists():
         raise RunError("page_repair_checked_text_already_prepared")
     _review_v2_page(args.manifest.parent, approval, page, service)
-    folder = _page_folder(args.manifest.parent, args.doc_id, args.page_no)
-    png = (folder / "original.png").read_bytes()
-    with read_connection(get_conn) as conn:
-        current = service.load_review_page(conn, approval["identity"], args.page_no, v2=True,
-                                           checked_render=page["render"])
-    if current["base_projection_hash"] != approval["base_projection_hash"]:
-        raise RunError("frozen_document_projection_changed")
-    evidence = {"qwen": _read_json(args.checked_qwen_receipt.read_bytes()),
-                "rapidocr": _read_json(args.whole_page_ocr.read_bytes()),
-                "old_units": current["checked_old_units"],
-                "adjudications": []}
+    original = folder / "original.png"
+    png = original.read_bytes()
     try:
-        check_rendered_layout(png, page)
-        groups = differences({**page, "checked_text": evidence})
+        check_image(png, page)
+        with read_connection(get_conn) as conn:
+            current = service.load_review_page(conn, approval["identity"], args.page_no, v2=True,
+                                               checked_render=page["render"])
+        if current["base_projection_hash"] != approval["base_projection_hash"]:
+            raise RunError("frozen_document_projection_changed")
+        evidence = {"qwen": _read_json(args.checked_qwen_receipt.read_bytes()),
+                    "rapidocr": _read_json(args.whole_page_ocr.read_bytes()),
+                    "old_units": current["checked_old_units"], "line_adjudications": []}
+        differences, omissions, defaults = prepare_evidence({**page, "checked_text": evidence})
     except ReviewError as exc:
         raise RunError(exc.code) from exc
-    evidence["differences"] = [row for row in groups if row["reasons"]]
+    evidence.update(differences=differences, omissions=omissions, adjudications=defaults)
     queue = []
     with Image.open(BytesIO(png)) as image:
-        for group in evidence["differences"]:
-            x0, y0, x1, y1 = group["bbox"]
-            context = [max(0, x0 - 8), max(0, y0 - 5), min(1000, x1 + 8), min(1000, y1 + 5)]
-            crop = folder / f"checked-{group['region_id']}.png"
-            image.crop(_image_bounds(image, context)).save(crop)
-            queue.append({**group, "doc_id": args.doc_id, "page_no": args.page_no, "crop": str(crop.resolve())})
-    _write_json(folder / "adjudication-needed.json", queue)
-    with (folder / "checked-text.json").open("x", encoding="utf-8") as output:
+        for item in [*differences, *omissions]:
+            crop = None
+            if item["bbox"] is not None:
+                x0, y0, x1, y1 = item["bbox"]
+                context = [max(0, x0 - 8), max(0, y0 - 5), min(1000, x1 + 8), min(1000, y1 + 5)]
+                crop = folder / f"checked-r2-{item['id']}.png"
+                image.crop(_image_bounds(image, context)).save(crop)
+            queue.append({**item, "doc_id": args.doc_id, "page_no": args.page_no,
+                          "crop": str(crop.resolve()) if crop else None, "original": str(original.resolve())})
+    _write_json(folder / "adjudication-needed-r2.json", queue)
+    with receipt.open("x", encoding="utf-8") as output:
         output.write(_json(evidence) + "\n")
-    return {"page_no": args.page_no, "auto": len(groups) - len(queue), "manual": len(queue),
-            "status": "NEED_ADJUDICATION" if queue else "READY_FOR_DESTINATIONS"}
+    pending = len(differences) - len(defaults)
+    return {"page_no": args.page_no, "differences": len(differences), "voted": len(defaults),
+            "pending": pending, "missing_lines": len(omissions), "manual": pending + len(omissions),
+            "status": "NEED_ADJUDICATION" if pending or omissions else "READY_FOR_DESTINATIONS"}
 
 
 def _confirm_checked_text(args, get_conn, service):
-    from app.services.document_page_repair_checked_text import METHOD
+    from app.services.document_page_repair_checked_text import METHOD, text_layout
     from app.services.document_page_repair_review import ReviewError, review_task
     from app.services.document_page_repair_whole_page import seal_approval, validate_checked_draft
 
@@ -816,7 +825,11 @@ def _confirm_checked_text(args, get_conn, service):
         for page in approval["pages"]:
             folder = _page_folder(args.manifest.parent, args.doc_id, page["page_no"])
             page["evidence_method"] = METHOD
-            page["checked_text"] = _read_json((folder / "checked-text.json").read_bytes())
+            page["checked_text"] = _read_json((folder / "checked-text-r2.json").read_bytes())
+            try:
+                page["image_layout"] = text_layout(page)
+            except (AttributeError, KeyError, TypeError) as exc:
+                raise ReviewError("page_repair_image_coverage_incomplete") from exc
             png = (folder / "original.png").read_bytes()
             validate_checked_draft(page, png)
             originals[page["page_no"]] = png

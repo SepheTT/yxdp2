@@ -24,7 +24,7 @@ from backend.tests.unit.test_ops_repair_document_page_text import connect, ops
 def approval_fixture():
     image = Image.new("RGB", (300, 300), "white")
     draw = ImageDraw.Draw(image)
-    for y in (40, 90, 140):
+    for y in (40, 90, 140, 240):
         draw.rectangle((32, y, 46, y + 7), fill="black")
     png = review._png(image)
     layout, _ = review.image_regions(png)
@@ -40,20 +40,20 @@ def approval_fixture():
         final = [f"{number}μg", *prior[1:]]
         rapid = [f"{number}mL", *prior[1:]]
         qwen = [f"{number} mL", *prior[1:]]
-        for order, (region, before, after) in enumerate(zip(layout["regions"], prior, final, strict=True), 1):
+        for order, (region, before, after) in enumerate(zip(layout["regions"][:3], prior, final, strict=True), 1):
             identifier, box = region["region_id"], region["bbox"]
             blocks.append({"block_id": f"old-{number}-{order}", "page_no": number,
                            "bbox": box, "bbox_space": "mineru_normalized_1000",
                            "block_kind": "text_segment", "role_hint": "body",
                            "page_order_index": order, "text": before})
-            coverage.append({"region_id": identifier, "kind": "body", "column": "one",
+            coverage.append({"region_id": identifier, "bbox": box, "kind": "body", "column": "one",
                              "order": order, "text": after, "target_id": f"draft-{order}"})
             drafts.append({"draft_id": f"draft-{order}", "kind": "paragraph", "bbox": box,
                            "region_ids": [identifier], "page_order_index": order, "text": after})
         evidence = {"qwen": reader_receipts(render, "\n".join(qwen), "", (checked.MODEL, "unused"))[0],
                     "rapidocr": {"status": "complete", "engine_version": "RapidOCR test", "render": render,
                                  "lines": [{"bbox": r["bbox"], "text": text}
-                                           for r, text in zip(layout["regions"], rapid, strict=True)]},
+                                           for r, text in zip(layout["regions"][:3], rapid, strict=True)]},
                     "old_units": checked.old_units({"blocks": blocks, "table_cells": []}, render),
                     "adjudications": []}
         text = "\n\n".join(final)
@@ -66,11 +66,15 @@ def approval_fixture():
                     "block_id": blocks[0]["block_id"], "block_sha256": canonical_hash(blocks[0]),
                     "disposition": "ocr_error_confirmed", "reason": "原图",
                     "region_ids": [coverage[0]["region_id"]]}]}
-        disagreement, = [row for row in checked.differences(page) if row["reasons"]]
-        evidence["differences"] = [disagreement]
-        evidence["adjudications"] = [{"region_id": disagreement["region_id"], "bbox": disagreement["bbox"],
-                                      "text": final[0], "reviewer": "裁定人",
-                                      "region_texts": {disagreement["region_id"]: final[0]}}]
+        page["image_layout"] = checked.text_layout(page)
+        differences, omissions, _ = checked.prepare_evidence(page)
+        disagreement, = differences
+        evidence.update(differences=differences, omissions=omissions)
+        evidence["adjudications"] = [{"id": disagreement["id"], "basis": [{"bbox": coverage[0]["bbox"]}],
+                                      "text": "μg", "reviewer": "裁定人"}]
+        evidence["line_adjudications"] = [{
+            "id": "l0001", "basis": disagreement["rapidocr_lines"], "action": "dismiss",
+            "reason": "原图为 μg", "text": "", "reviewer": "裁定人"}]
         old_blocks += blocks
         pages.append(page)
     old_blocks.append({**old_blocks[0], "block_id": "unedited-page", "page_no": 5})
@@ -117,9 +121,10 @@ class CheckedTextTest(unittest.TestCase):
         png, approval, _ = approval_fixture()
         changes = {
             "needs_adjudication": lambda p: p["checked_text"].update(adjudications=[]),
-            "coverage_incomplete": lambda p: p["coverage"].pop(),
+            "image_layout_changed": lambda p: p["coverage"].pop(),
+            "ocr_line_undisposed": lambda p: p["checked_text"].update(line_adjudications=[]),
             "differences_changed": lambda p: p["checked_text"]["differences"].clear(),
-            "adjudication_invalid": lambda p: p["checked_text"]["adjudications"][0].update(bbox=[1, 2, 3, 4]),
+            "adjudication_invalid": lambda p: p["checked_text"]["adjudications"][0].update(basis=[{"bbox": [1, 2, 1, 4]}]),
             "destination_changed": lambda p: p["checked_text"]["adjudications"][0].update(text="不同字面"),
             "structure_change_unsupported": lambda p: p.update(structure_operations=[
                 {"operation": "add_table", "cells": [{"rowspan": 2}]}]),
@@ -155,17 +160,56 @@ class CheckedTextTest(unittest.TestCase):
                 with self.assertRaisesRegex(review.ReviewError, "proof_changed"):
                     whole.check_sealed_approval(task, changed)
 
-    def test_repeated_full_page_phrase_needs_a_location_decision(self):
+    def test_normalizes_reader_wrapping_and_equivalent_punctuation(self):
         _, approval, _ = approval_fixture()
         page = approval["pages"][0]
         evidence = page["checked_text"]
-        evidence["qwen"]["responses"][0]["output"] = "2 mL\n邻段一\n邻段一"
-        evidence["rapidocr"]["lines"][-1]["text"] = "邻段一"
-        evidence["old_units"][-1]["text"] = "邻段一"
-        repeated = [row for row in checked.differences(page) if row["qwen4"] == "邻段一"]
-        self.assertEqual(len(repeated), 2)
-        for row in repeated:
-            self.assertIn("qwen_text_location_ambiguous", row["reasons"])
+        evidence["qwen"]["responses"][0]["output"] = "２ｍｇ。\n邻段\n一，邻段二"
+        evidence["rapidocr"]["lines"][0]["text"] = "2mg"
+        self.assertEqual(checked.prepare_evidence(page), ([], [], []))
+
+    def test_ocr_can_vote_for_either_text_without_geometric_ink_regions(self):
+        _, approval, _ = approval_fixture()
+        page = approval["pages"][0]
+        evidence = page["checked_text"]
+        del page["image_layout"]
+        differences, omissions, decisions = checked.prepare_evidence(page)
+        self.assertEqual(differences[0]["vote"], "candidate_new")
+        self.assertEqual(decisions[0]["text"], "mL")
+        self.assertEqual(omissions, [])
+        evidence["rapidocr"]["lines"][0]["text"] = "2mg"
+        differences, omissions, decisions = checked.prepare_evidence(page)
+        self.assertEqual(differences[0]["vote"], "keep_old")
+        self.assertEqual(decisions[0]["text"], "mg")
+        self.assertEqual(omissions, [])
+
+    def test_ocr_duplicate_line_requires_two_occurrences(self):
+        _, approval, _ = approval_fixture()
+        page = approval["pages"][0]
+        evidence = page["checked_text"]
+        evidence["qwen"]["responses"][0]["output"] = "2mg\n邻段一\n邻段二"
+        evidence["rapidocr"]["lines"][0]["text"] = "2mg"
+        evidence["rapidocr"]["lines"].append({"text": "邻段一", "bbox": [800, 800, 850, 850]})
+        _, omissions, _ = checked.prepare_evidence(page)
+        self.assertEqual([item["id"] for item in omissions], ["l0004"])
+
+    def test_an_omission_can_be_inserted_from_reviewed_original_text(self):
+        _, approval, _ = approval_fixture()
+        page = approval["pages"][0]
+        evidence = page["checked_text"]
+        evidence["rapidocr"]["lines"].append({"text": "误识原读", "bbox": [800, 800, 850, 850]})
+        differences, omissions, _ = checked.prepare_evidence(page)
+        evidence.update(differences=differences, omissions=omissions)
+        note = {"id": "l0004", "reviewer": "裁定人", "action": "insert", "offset": 0,
+                "text": "原图补行\n", "basis": omissions[-1]["rapidocr_lines"]}
+        with self.assertRaisesRegex(review.ReviewError, "ocr_line_undisposed"):
+            checked.verify_destinations(page)
+        evidence["line_adjudications"].append(note)
+        with self.assertRaisesRegex(review.ReviewError, "destination_changed"):
+            checked.verify_destinations(page)
+        page["coverage"][0]["text"] = "原图补行\n2μg"
+        page["body_blocks"][0]["text"] = "原图补行\n2μg"
+        self.assertTrue(checked.verify_destinations(page)["final_text"].startswith("原图补行"))
 
     def test_edited_paragraph_cannot_drop_repeat_or_reorder_neighbors(self):
         _, approval, ir = approval_fixture()
@@ -222,11 +266,11 @@ class CheckedTextTest(unittest.TestCase):
             folder = ops._page_folder(self.root, "doc", number)
             folder.mkdir(parents=True)
             (folder / "original.png").write_bytes(png)
-            (folder / "checked-text.json").write_text(json.dumps(evidence[number]), encoding="utf-8")
+            (folder / "checked-text-r2.json").write_text(json.dumps(evidence[number]), encoding="utf-8")
         manifest.write_text(json.dumps({"schema": ops.MANIFEST_SCHEMA, "documents": [approval]}), encoding="utf-8")
         unsigned = manifest.read_bytes()
         args = SimpleNamespace(manifest=manifest, doc_id="doc", reviewer="签署人")
-        second = ops._page_folder(self.root, "doc", 4) / "checked-text.json"
+        second = ops._page_folder(self.root, "doc", 4) / "checked-text-r2.json"
         second.write_text(json.dumps({**evidence[4], "adjudications": []}), encoding="utf-8")
 
         def preflight(conn, document):

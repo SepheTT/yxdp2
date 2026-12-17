@@ -150,7 +150,10 @@ def checked_body_correspondence(page, body, coverage, regions, image, source_ite
             raise ReviewError("page_repair_old_block_review_invalid")
         decisions[row["block_id"]] = row
 
-    litigated = {i for group in page["checked_text"]["differences"] for i in group["region_ids"]}
+    evidence = page["checked_text"]
+    old_ids = {identifier for row in evidence["differences"] for identifier in row["old_unit_ids"]}
+    insertion_boxes = [basis["bbox"] for row in evidence["line_adjudications"]
+                       if row["action"] == "insert" for basis in row["basis"]]
     used, previous_order = set(), 0
     for block in body:
         text = checked_literal(block.get("text") or "")
@@ -172,13 +175,18 @@ def checked_body_correspondence(page, body, coverage, regions, image, source_ite
                 raise ReviewError("page_repair_checked_text_old_body_order_changed")
             previous_order = local[-1]["order"]
             continue
+        if local[0]["order"] <= previous_order:
+            raise ReviewError("page_repair_checked_text_old_body_order_changed")
         if (not decision or decision.get("block_sha256") != canonical_hash(block)
-                or decision.get("region_ids") != identifiers or not litigated.intersection(identifiers)
+                or decision.get("region_ids") != identifiers
+                or (block_id not in old_ids and not any(contains(box, inserted, tolerance=4)
+                                                         for inserted in insertion_boxes))
                 or decision.get("disposition") not in ("ocr_error_confirmed", "image_margin_confirmed")
                 or not isinstance(decision.get("reason"), str) or not decision["reason"].strip()
                 or (decision["disposition"] == "image_margin_confirmed"
                     and any(row["kind"] not in {"decoration", "header", "footer"} for row in local))):
             raise ReviewError("page_repair_checked_text_old_body_disposition_required")
+        previous_order = local[-1]["order"]
     if decisions:
         raise ReviewError("page_repair_old_block_review_invalid")
 
