@@ -28,7 +28,9 @@ bbox 中填写原图上已核对的 [x0,y0,x1,y1]（以整页为基准，每轴 
 在回执的 adjudications 为每项未决文字差异填写 id、text、reviewer、basis（同页 OCR 行或人工定位的 bbox）。
 用 line_adjudications 处置漏行（id、text、reviewer、basis 含原 OCR 行，action 为 covered、insert 或 dismiss；
 covered、insert 的 offset 是裁定差异后、增补前正文的字符位置，dismiss 留空字面并填写 reason）。
-在清单的 coverage 为每个文字去向填写 bbox，补齐正文块和旧段处置后，用 --confirm-checked-text 一次签署。
+清单的 coverage、body_blocks 可留空列表，由签署入口自动分区；replace_old_blocks 保留空列表。
+如需手工填写去向，须同时核对 coverage 与 body_blocks。用 --confirm-checked-text 一次签署。
+整页裁定的 page_proof.path 和依据的 crop 使用稳定相对来源名（原始绝对路径在签署时取来源文件名）。
 核对稿准备和签署均读取指定的回执文件，不发起模型或 OCR 请求。
 v2 整页模式使用两份独立的整页原图转写和 RapidOCR 行，输出逐点核对 JSON 与原图裁块。
 --whole-page-receipts 重放回执。--whole-page-ocr 可重放同一原图的 RapidOCR 回执，
@@ -814,6 +816,23 @@ def _prepare_checked_text(args, get_conn, service):
             "status": "NEED_ADJUDICATION" if pending or omissions else "READY_FOR_DESTINATIONS"}
 
 
+def _stabilize_checked_sources(evidence):
+    def source_name(record, field):
+        if isinstance(record, dict) and isinstance(record.get(field), str) and Path(record[field]).is_absolute():
+            record[field] = Path(record[field]).name
+
+    source_name(evidence.get("page_proof"), "path")
+    for group in ("adjudications", "page_adjudications", "line_adjudications"):
+        rows = evidence.get(group)
+        if not isinstance(rows, list):
+            continue
+        for row in rows:
+            basis = row.get("basis") if isinstance(row, dict) else None
+            if isinstance(basis, list):
+                for reference in basis:
+                    source_name(reference, "crop")
+
+
 def _confirm_checked_text(args, get_conn, service):
     from app.services.document_page_repair_checked_text import METHOD, SpliceReviewError, check_image, text_layout
     from app.services.document_page_repair_review import ReviewError, review_task
@@ -829,6 +848,7 @@ def _confirm_checked_text(args, get_conn, service):
                 folder = _page_folder(args.manifest.parent, args.doc_id, page["page_no"])
                 page["evidence_method"] = METHOD
                 page["checked_text"] = _read_json((folder / "checked-text-r2.json").read_bytes())
+                _stabilize_checked_sources(page["checked_text"])
                 png = (folder / "original.png").read_bytes()
                 check_image(png, page)
                 if page.get("coverage") != [] or page.get("body_blocks") != []:

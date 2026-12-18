@@ -266,7 +266,7 @@ class Corpus:
             position += len(part.text) + 1
         return "\n".join(part.text for part in self.parts), offsets
 
-    def hits(self, query, min_score=.76, wide=False):
+    def hits(self, query, min_score=.76):
         if not query or not self.key:
             return []
         width=len(query)
@@ -302,7 +302,7 @@ class Corpus:
                 votes[p-i]+=1+1/count
         candidates=[]
         margin=max(3,min(21,round(width*.15)))
-        for predicted,_ in votes.most_common(10 if wide else 6):
+        for predicted,_ in votes.most_common(6):
             low=max(0,predicted-margin)
             high=min(len(self.key),predicted+width+margin)
             if low>=high:

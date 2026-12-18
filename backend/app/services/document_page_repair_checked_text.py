@@ -6,6 +6,7 @@ import re
 import unicodedata
 from collections import defaultdict
 from difflib import SequenceMatcher
+from pathlib import PurePosixPath
 
 from app.services.document_distillation_scope import canonical_hash, sha256_uri
 from app.services.document_page_repair_review import ReviewError, box_valid, union
@@ -42,10 +43,6 @@ class SpliceReviewError(ReviewError):
 
 def checked_literal(text):
     return "".join(text.splitlines())
-
-
-def page_adjudication_id(row):
-    return f"proof:{row['proof_entry']}"
 
 
 def old_units(current_units, render, source_items=()):
@@ -130,10 +127,12 @@ def _edit_spans(old, new):
         yield pending
 
 
-def _line_links(lines, corpus, *, coverage=False):
+def _line_links(lines, corpus, *, coverage=False, excluded=(), reserved=None):
     """Assign occurrences once, using the census thresholds for OCR lookup."""
     candidates = []
     for index, row in enumerate(lines, 1):
+        if index in excluded:
+            continue
         key = normalize(row["text"])[0]
         width = len(key)
         minimum = (.94 if width >= 6 else 1) if coverage else (
@@ -141,6 +140,8 @@ def _line_links(lines, corpus, *, coverage=False):
         hits = corpus.hits(key, minimum)
         if coverage:
             hits = [hit for hit in hits if criticals(key) == criticals(corpus.key[hit.start:hit.end])]
+        if reserved is not None:
+            hits = [hit for hit in hits if not any(reserved[hit.start:hit.end])]
         if hits:
             candidates.append((index, key, hits))
 
@@ -426,6 +427,7 @@ def _proof_entries(page, evidence):
     path = proof["path"]
     content = proof["content"]
     if (not isinstance(path, str) or not path.strip() or "\x00" in path
+            or PurePosixPath(path).is_absolute() or ".." in PurePosixPath(path).parts or "\\" in path
             or not isinstance(content, str) or sha256_uri(content) != proof["sha256"]
             or proof["image_sha256"] != page["render"]["image_sha256"]):
         raise ValueError
@@ -493,70 +495,18 @@ def apply_page_proof(page, draft, lines, *, trace=None):
     return final, splice_findings(final, joins)
 
 
-def apply_reviewed_adjudications(page, reviews, *, reviewer, verified_ids=(), plain_numeric_footnotes=()):
-    """Join external decisions to the frozen pending differences and source boxes."""
-    evidence = page["checked_text"]
-    _, _, lines = _page_readings(page)
-    pending = {row["id"]: row for row in evidence["differences"] if row["vote"] == "pending"}
-    verified_ids = set(verified_ids)
-    plain_numeric_footnotes = set(plain_numeric_footnotes)
-    decisions = []
-    seen = set()
-    try:
-        automated = {row["id"]: row for row in evidence["adjudications"]}
-        if (not isinstance(reviewer, str) or not reviewer.strip() or reviewer == OCR_AGENT
-                or len(automated) != len(evidence["adjudications"])
-                or automated.keys() != {row["id"] for row in evidence["differences"] if row["id"] not in pending}
-                or any(row["reviewer"] != OCR_AGENT for row in automated.values())):
-            raise ValueError
-        for review in reviews:
-            identifier = review["id"]
-            row = pending[identifier]
-            choice = review["choice"]
-            if identifier in seen or choice not in ("qwen4", "old", "custom", "unclear"):
-                raise ValueError
-            seen.add(identifier)
-            text = row["old_ir"] if choice in ("old", "unclear") else review["text"]
-            if choice == "qwen4" and normalize(text)[0] != normalize(row["qwen4"])[0]:
-                raise ValueError
-            if identifier in plain_numeric_footnotes and choice in ("qwen4", "custom"):
-                text = re.sub(r"[⁰¹²³⁴⁵⁶⁷⁸⁹]", lambda match: match[0].translate(SUP), text)
-            basis = _review_basis(review["basis"], row, lines)
-            decision = {"id": identifier, "reviewer": reviewer, "choice": choice, "text": text, "basis": basis,
-                        "note": review["note"]}
-            if text != review["text"]:
-                decision["submitted_text"] = review["text"]
-            if identifier in verified_ids:
-                decision["verified_by"] = "main-session-verified"
-            _check_decision(decision, lines)
-            decisions.append(decision)
-        if seen != pending.keys() or not (verified_ids | plain_numeric_footnotes) <= seen:
-            raise ValueError
-    except (AttributeError, KeyError, TypeError, ValueError) as exc:
-        raise ReviewError(ADJUDICATION_ERROR) from exc
-    return [*evidence["adjudications"], *decisions]
-
-
-def _review_basis(basis, row, lines):
-    references = []
-    if not isinstance(basis, str):
-        raise ValueError
-    for value in basis.split(","):
-        value = value.strip()
-        if value == "crop":
-            references.append({"bbox": row["bbox"]})
-            continue
-        start, separator, end = value.partition("-")
-        first, last = int(start), int(end if separator else start)
-        if not 1 <= first <= last <= len(lines):
-            raise ValueError
-        references.extend(_line_reference(lines, range(first, last + 1)))
-    return references
-
-
-def _missing_lines(lines, final):
-    corpus = Corpus([Part(line) for line in final.splitlines()])
-    return set(range(1, len(lines) + 1)) - _line_links(lines, corpus, coverage=True).keys()
+def _missing_lines(lines, final, *, excluded=(), occupied=()):
+    corpus = Corpus([Part(line) for line in final.splitlines(keepends=True)])
+    # Map the reviewed raw character ranges to the same normalized stream used
+    # by the OCR census. Manual ownership is exclusive, including partial hits.
+    reserved = bytearray(len(corpus.key))
+    position = 0
+    for part, offsets, (start, _) in zip(corpus.parts, corpus.offsets, corpus.spans, strict=True):
+        for index, (low, high) in enumerate(offsets, start):
+            reserved[index] = any(position + low < end and begin < position + high for begin, end in occupied)
+        position += len(part.text)
+    return set(range(1, len(lines) + 1)) - set(excluded) - _line_links(
+        lines, corpus, coverage=True, excluded=excluded, reserved=reserved).keys()
 
 
 def _omission(lines, number):
@@ -628,6 +578,14 @@ def _verify_line_dispositions(rows, lines, final, *, trace=None):
     except (AttributeError, IndexError, KeyError, TypeError, ValueError) as exc:
         raise ReviewError(ADJUDICATION_ERROR) from exc
 
+    # Recount after difference and page-proof adjudications, when their final
+    # literals and offsets are known. A reviewed occurrence can be owned only
+    # once. Reallocate automatic matches around explicit covered ranges.
+    excluded = {number for number, row in by_id.items() if row["action"] != "insert"}
+    missing = _missing_lines(lines, final, excluded=excluded, occupied=covered_ranges)
+    if not (by_id.keys() - excluded) <= missing:
+        raise ReviewError(ADJUDICATION_ERROR)
+
     original = final
     for position, row in sorted(inserts.items(), reverse=True):
         text = row["text"]
@@ -635,14 +593,18 @@ def _verify_line_dispositions(rows, lines, final, *, trace=None):
             raise ReviewError(ADJUDICATION_ERROR)
         final = final[:position] + text + final[position:]
         _require_clean_splices(splice_findings(final, [position, position + len(text)]))
+    edits, shift = [], 0
+    for position, row in sorted(inserts.items()):
+        end = position + shift + len(row["text"])
+        edits.append((position, position, position + shift, end, row, []))
+        shift += len(row["text"])
+    occupied = [(start, end) for _, _, start, end, _, _ in edits]
+    for low, high in covered_ranges:
+        shift = sum(len(row["text"]) for pos, row in inserts.items() if pos <= low)
+        occupied.append((low + shift, high + shift))
     if trace is not None:
-        edits, shift = [], 0
-        for position, row in sorted(inserts.items()):
-            end = position + shift + len(row["text"])
-            edits.append((position, position, position + shift, end, row, []))
-            shift += len(row["text"])
         trace.append((original, final, edits))
-    if not _missing_lines(lines, final).issubset(by_id):
+    if _missing_lines(lines, final, excluded=by_id, occupied=occupied):
         raise ReviewError("page_repair_checked_text_ocr_line_undisposed")
     return final
 

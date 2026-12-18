@@ -196,7 +196,8 @@ class CheckedTextTest(unittest.TestCase):
                 changed["pages"][0]["checked_text"]["page_adjudications"][0][field] = value
                 with self.assertRaisesRegex(review.ReviewError, "adjudication_invalid"):
                     self.seal(changed, changed["pages"][0], png)
-        for field, value in (("content", proof + " "), ("image_sha256", sha256_uri("other"))):
+        for field, value in (("content", proof + " "), ("image_sha256", sha256_uri("other")),
+                             ("path", str(self.root / "proof.json")), ("path", "../proof.json")):
             with self.subTest(field=field):
                 changed = copy.deepcopy(approval)
                 changed["pages"][0]["checked_text"]["page_proof"][field] = value
@@ -321,29 +322,38 @@ class CheckedTextTest(unittest.TestCase):
         self.assertEqual(decisions[0]["text"], "mg")
         self.assertEqual(omissions, [])
 
-    def test_apply_reviewed_adjudications_preserves_ocr_votes_and_unclear_literal(self):
-        _, approval, _ = approval_fixture()
-        page = approval["pages"][0]
-        evidence = page["checked_text"]
-        decision, = evidence["adjudications"]
-        difference, = evidence["differences"]
-        difference["vote"] = "pending"
-        voted = {"id": "d0002", "text": "甲", "reviewer": checked.OCR_AGENT}
-        evidence["differences"].append({"id": "d0002", "vote": "candidate_new"})
-        evidence["adjudications"] = [voted]
-        review_row = {"id": decision["id"], "choice": "unclear", "text": "", "basis": "crop,1",
-                      "note": "原图过小"}
-        ocr_vote, human = checked.apply_reviewed_adjudications(
-            page, [review_row], reviewer="claude-sonnet-subagent", verified_ids=[decision["id"]])
-        self.assertEqual(ocr_vote, voted)
-        self.assertEqual(human["text"], difference["old_ir"])
-        self.assertEqual(human["reviewer"], "claude-sonnet-subagent")
-        self.assertEqual(human["verified_by"], "main-session-verified")
-        self.assertEqual(human["basis"], [{"bbox": difference["bbox"]}, *difference["rapidocr_lines"]])
-        for rows in ([], [review_row, review_row], [{**review_row, "basis": "999"}],
-                     [{**review_row, "choice": "qwen4", "text": "不同读法"}]):
-            with self.subTest(rows=rows), self.assertRaisesRegex(review.ReviewError, "adjudication_invalid"):
-                checked.apply_reviewed_adjudications(page, rows, reviewer="裁定人")
+    def test_formal_seal_preserves_ocr_vote_and_unclear_literal(self):
+        png, approval, _ = approval_fixture()
+        first, second = approval["pages"]
+        first_evidence, second_evidence = first["checked_text"], second["checked_text"]
+        difference, = first_evidence["differences"]
+        first_evidence["adjudications"][0].update(choice="unclear", text=difference["old_ir"],
+                                                   basis=copy.deepcopy([{"bbox": difference["bbox"]}, *difference["rapidocr_lines"]]))
+        first_evidence["line_adjudications"][0]["reason"] = "原图不清，保留旧字"
+        self.set_first_literal(first, "2mg")
+        _, omissions, defaults = checked.prepare_evidence(second)
+        self.assertEqual(omissions, [])
+        self.assertEqual(defaults[0]["reviewer"], checked.OCR_AGENT)
+        second_evidence.update(adjudications=defaults, line_adjudications=[])
+        self.set_first_literal(second, "4mL")
+        for page in approval["pages"]:
+            self.seal(approval, page, png)
+        for page in approval["pages"]:
+            task = review.review_task(approval["identity"], page["page_no"], page["image_layout"])
+            whole.check_sealed_approval(task, page, approval)
+        for index, alter in ((0, lambda row: row.update(text="任意字")),
+                             (0, lambda row: row["basis"][1].update(line=999)),
+                             (1, lambda row: row.update(text="改自动票"))):
+            edited = copy.deepcopy(approval)
+            page = edited["pages"][index]
+            alter(page["checked_text"]["adjudications"][0])
+            with self.assertRaisesRegex(review.ReviewError, "adjudication_invalid"):
+                self.seal(edited, page, png)
+
+    def set_first_literal(self, page, literal):
+        page["coverage"][0]["text"] = page["body_blocks"][0]["text"] = literal
+        page["confirmed_text"] = "\n\n".join(row["text"] for row in page["body_blocks"])
+        page["confirmed_sha256"] = service.text_sha256(page["confirmed_text"])
 
     def test_plain_footnotes_remove_delimiters_without_flattening_scientific_powers(self):
         raw = r"输液反应ᵃ、风险比 $^{b}$、缓解率c$、$ad，1 \times 10^{9}/L，1.73m²，[¹⁴C]，$25"
@@ -355,7 +365,7 @@ class CheckedTextTest(unittest.TestCase):
                          "血药暴露量（Cmax和AUC），半衰期t1/2")
 
     def test_line_covered_by_applied_adjudication_needs_no_dismissal(self):
-        _, approval, _ = approval_fixture()
+        png, approval, _ = approval_fixture()
         page = approval["pages"][0]
         evidence = page["checked_text"]
         evidence["rapidocr"]["lines"][0]["text"] = "2μg"
@@ -365,21 +375,63 @@ class CheckedTextTest(unittest.TestCase):
         evidence["adjudications"] = [{"id": differences[0]["id"], "text": "μg\n另文药品",
                                       "reviewer": "裁定人", "basis": [{"bbox": [800, 800, 850, 850]}]}]
         self.assertIn("l0004", [row["id"] for row in omissions])
-        page["coverage"][0]["text"] = page["body_blocks"][0]["text"] = "2μg\n另文药品"
+        self.set_first_literal(page, "2μg\n另文药品")
+        self.seal(approval, page, png)
+        whole.check_sealed_approval(review.review_task(approval["identity"], 2, page["image_layout"]), page, approval)
         self.assertTrue(checked.verify_destinations(page)["final_text"].startswith("2μg\n另文药品"))
+        evidence["line_adjudications"].append({"id": "l0004", "reviewer": "裁定人", "action": "insert",
+                                              "offset": 0, "text": "另文药品\n", "basis": omissions[-1]["rapidocr_lines"]})
+        with self.assertRaisesRegex(review.ReviewError, "adjudication_invalid"):
+            self.seal(approval, page, png)
 
-    def test_ocr_duplicate_line_requires_two_occurrences(self):
-        _, approval, _ = approval_fixture()
-        page = approval["pages"][0]
-        evidence = page["checked_text"]
-        evidence["qwen"]["responses"][0]["output"] = "2mg\n邻段一\n邻段二"
-        evidence["rapidocr"]["lines"][0]["text"] = "2mg"
-        evidence["rapidocr"]["lines"].append({"text": "邻段一", "bbox": [800, 800, 850, 850]})
-        _, omissions, _ = checked.prepare_evidence(page)
-        self.assertEqual([item["id"] for item in omissions], ["l0004"])
+    def test_reviewed_line_occurrence_cannot_be_reused_in_signing_or_replay(self):
+        for action, first_literal, error in (("insert", "2mg\n2mg", "adjudication_invalid"),
+                                              ("covered", "2mg", "ocr_line_undisposed")):
+            with self.subTest(action=action):
+                png, approval, ir = approval_fixture()
+                del approval["pages"][1:]
+                page = approval["pages"][0]
+                evidence = page["checked_text"]
+                evidence["qwen"]["responses"][0]["output"] = "2mg\n邻段一\n邻段二"
+                lines = evidence["rapidocr"]["lines"]
+                lines[0]["text"] = "2mg"
+                if action == "covered":
+                    lines.append({"text": "邻段一", "bbox": [800, 800, 850, 850]})
+                differences, omissions, defaults = checked.prepare_evidence(page)
+                self.assertEqual(differences, [])
+                self.assertEqual([item["id"] for item in omissions], ["l0004"] if action == "covered" else [])
+                number = 1 if action == "insert" else 4
+                evidence.update(differences=differences, omissions=omissions, adjudications=defaults,
+                                line_adjudications=[{"id": f"l{number:04d}", "action": action,
+                                                     "offset": 0 if action == "insert" else 4,
+                                                     "text": "2mg\n" if action == "insert" else "邻段一",
+                                                     "reviewer": "裁定人", "basis": checked._line_reference(lines, [number])}])
+                self.set_first_literal(page, first_literal)
+                unpartitioned = {**page, "coverage": [], "body_blocks": []}
+                with self.assertRaisesRegex(review.ReviewError, error):
+                    v2.partition_checked_page(ir, unpartitioned)
+                with self.assertRaisesRegex(review.ReviewError, error):
+                    self.seal(approval, page, png)
+
+                # Emulate a self-consistent signature issued by the former gate.
+                # The replay must fail even if the signature and all hashes match.
+                claimed = first_literal + "\n邻段一\n邻段二"
+                with patch.object(checked, "_verify_line_dispositions", return_value=claimed):
+                    self.seal(approval, page, png)
+                task = review.review_task(approval["identity"], 2, page["image_layout"])
+                with self.assertRaisesRegex(review.ReviewError, "proof_changed") as replay:
+                    whole.check_sealed_approval(task, page, approval)
+                self.assertIn(error, replay.exception.__cause__.code)
+
+    def test_manual_coverage_can_reserve_a_distinct_occurrence(self):
+        lines = [{"text": "邻段一", "bbox": [1, 1, 10, 10]}] * 2
+        manual = {"id": "l0002", "action": "covered", "offset": 4, "text": "邻段一",
+                  "reviewer": "裁定人", "basis": checked._line_reference(lines, [2])}
+        self.assertEqual(checked._verify_line_dispositions([manual], lines, "邻段一\n邻段一"),
+                         "邻段一\n邻段一")
 
     def test_an_omission_can_be_inserted_from_reviewed_original_text(self):
-        _, approval, _ = approval_fixture()
+        png, approval, _ = approval_fixture()
         page = approval["pages"][0]
         evidence = page["checked_text"]
         evidence["rapidocr"]["lines"].append({"text": "误识原读", "bbox": [800, 800, 850, 850]})
@@ -392,8 +444,9 @@ class CheckedTextTest(unittest.TestCase):
         evidence["line_adjudications"].append(note)
         with self.assertRaisesRegex(review.ReviewError, "destination_changed"):
             checked.verify_destinations(page)
-        page["coverage"][0]["text"] = "原图补行\n2μg"
-        page["body_blocks"][0]["text"] = "原图补行\n2μg"
+        self.set_first_literal(page, "原图补行\n2μg")
+        self.seal(approval, page, png)
+        whole.check_sealed_approval(review.review_task(approval["identity"], 2, page["image_layout"]), page, approval)
         self.assertTrue(checked.verify_destinations(page)["final_text"].startswith("原图补行"))
 
     def refresh_fixture_evidence(self, page, ir, qwen):
@@ -529,6 +582,94 @@ class CheckedTextTest(unittest.TestCase):
         ir["blocks"][0]["text"] += "。"
         with self.assertRaisesRegex(review.ReviewError, "checked_text_old_ir_changed"):
             v2.apply_page(ir, page, approval["identity"], sha256_uri("approval"))
+
+    def test_raw_candidate_prepare_and_auto_confirm_survives_proof_directory_move(self):
+        from scripts.ops import kb_package
+        from scripts.active_kb_snapshot import rewrite_path_prefixes
+
+        png, approval, ir = approval_fixture()
+        del approval["pages"][1:]
+        page = approval["pages"][0]
+        inputs = page.pop("checked_text")
+        page.pop("evidence_method")
+        layout, _ = review.image_regions(png)
+        page.update(image_layout=layout, coverage=[], body_blocks=[], replace_old_blocks=[],
+                    confirmed_text="", confirmed_sha256=service.text_sha256(""), confirmed_by=None,
+                    reading_record_sha256s=[], agreement=None)
+        manifest = self.root / "manifest.json"
+        folder = ops._page_folder(self.root, "doc", 2)
+        folder.mkdir(parents=True)
+        (folder / "original.png").write_bytes(png)
+        (folder / "candidate.txt").write_text(page["candidate_text"])
+        current = "\n".join(row["text"] for row in inputs["old_units"])
+        (folder / "current.txt").write_text(current)
+        (folder / "metadata.json").write_text(json.dumps({
+            "identity": approval["identity"], "page_no": 2, "render": page["render"],
+            "base_projection_hash": approval["base_projection_hash"], "current_sha256": service.text_sha256(current),
+            "candidate_sha256": page["candidate_sha256"], "image_layout_sha256": canonical_hash(layout)}))
+        manifest.write_text(json.dumps({"schema": ops.MANIFEST_SCHEMA, "documents": [approval]}))
+        proof_dir = self.root / "adjudication"
+        proof_dir.mkdir()
+        qwen_path, rapid_path = proof_dir / "qwen.json", proof_dir / "rapid.json"
+        qwen_path.write_text(json.dumps(inputs["qwen"]))
+        rapid_path.write_text(json.dumps(inputs["rapidocr"]))
+        args = SimpleNamespace(manifest=manifest, doc_id="doc", page_no=2, reviewer="签署人",
+                               checked_qwen_receipt=qwen_path, whole_page_ocr=rapid_path)
+        current_state = {"base_projection_hash": approval["base_projection_hash"], "checked_old_units": inputs["old_units"]}
+        with patch.object(service, "load_review_page", return_value=current_state) as load:
+            prepared = ops._prepare_checked_text(args, connect, service)
+            self.assertTrue(load.call_args.args[0].read_only)
+        self.assertEqual(prepared["differences"], 1)
+        self.assertTrue((folder / "adjudication-needed-r2.json").is_file())
+        receipt = folder / "checked-text-r2.json"
+        evidence = json.loads(receipt.read_text())
+        self.assertEqual(evidence["adjudications"][0]["reviewer"], checked.OCR_AGENT)
+
+        # The original proof lives in an authoring directory under storage.
+        proof_file = proof_dir / "proof.json"
+        crop_file = proof_dir / "crop.png"
+        crop_file.write_bytes(png)
+        proof = json.dumps([{"type": "wrong", "where": "第二段", "image_text": "邻段甲"}], ensure_ascii=False)
+        proof_file.write_text(proof)
+        evidence["page_proof"] = {"path": str(proof_file), "content": proof, "sha256": sha256_uri(proof),
+                                  "image_sha256": page["render"]["image_sha256"]}
+        evidence["page_adjudications"] = [{"span": [4, 7], "before": "邻段一", "text": "邻段甲", "proof_entry": 0,
+                                           "basis": [{"bbox": inputs["old_units"][1]["bbox"], "crop": str(crop_file)}],
+                                           "reviewer": "裁定人"}]
+        evidence["line_adjudications"] = [{"id": "l0002", "action": "dismiss", "text": "", "reason": "原图为邻段甲",
+                                           "basis": checked._line_reference(inputs["rapidocr"]["lines"], [2]),
+                                           "reviewer": "裁定人", "proof_entry": 0}]
+        receipt.write_text(json.dumps(evidence))
+
+        def preflight(conn, document):
+            self.assertTrue(conn.read_only)
+            service._check_approval(document)
+            return {"status": "ready"}
+
+        with (patch.object(service, "_document"),
+              patch.object(service, "_baseline", return_value=(approval["identity"], {"document_ir": ir}, None)),
+              patch.object(service, "preflight_document", side_effect=preflight)):
+            result = ops._confirm_checked_text(args, connect, service)
+        self.assertEqual(result["status"], "confirmed")
+        signed = ops.read_manifest(manifest.read_bytes())["documents"][0]
+        signed_page = signed["pages"][0]
+        self.assertEqual(signed_page["checked_text"]["page_proof"]["path"], "proof.json")
+        self.assertEqual(signed_page["checked_text"]["page_adjudications"][0]["basis"][0]["crop"], "crop.png")
+        self.assertEqual([row["text"] for row in signed_page["body_blocks"]], ["2mL", "邻段甲"])
+        self.assertEqual([row["text"] for row in service._derive_ir(ir, signed)["blocks"]][:3], ["2mL", "邻段甲", "邻段二"])
+        proof_dir.rename(self.root / "moved-adjudication")
+        self.assertFalse(proof_file.exists())
+        self.assertFalse(crop_file.exists())
+        service._check_approval(signed)
+        # Capture exactly the payload persisted by _write_repair without a DB.
+        with patch.object(service, "execute") as store:
+            service._write_repair(None, "repair", signed, {})
+        payload = store.call_args.args[2][10]
+        self.assertEqual(json.loads(payload), signed)
+        # The package export discovers files recursively through this function;
+        # import rewrites the same source prefixes. The old file is absent from both.
+        self.assertEqual(list(kb_package.path_references({"repair_payload_json": payload}, [str(self.root)])), [])
+        self.assertEqual(rewrite_path_prefixes(signed, {str(self.root): "/other-storage"}), signed)
 
     def test_cli_validates_all_pages_before_sealing_and_writes_only_after_single_preflight(self):
         png, approval, ir = approval_fixture()
