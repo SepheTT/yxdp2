@@ -92,10 +92,16 @@ def expected_chunk_rows(projection, write_token):
     return local, pg
 
 
-def validate_chunk_rows(projection, write_token, local, pg):
+def validate_chunk_rows(projection, write_token, local, pg, *, state=None):
     expected_local, expected_pg = expected_chunk_rows(projection, write_token)
     _match_rows(expected_local, local, ('kb_chunk_id',))
     _match_rows(expected_pg, pg, ('chunk_id',))
+    if state is not None:
+        active = state == 'active'
+        if (any(row.get('projection_status') != ('staged' if state == 'staged' else 'verified') for row in local)
+                or any(row.get('is_searchable') is not active or row.get('lifecycle_status') != state
+                       or row.get('retrieval_tier') != 'canonical' for row in pg)):
+            reject('readback_search_state_changed')
 
 
 def validate_point_members(projection, points, *, write_token=None):
@@ -161,14 +167,8 @@ def read_pair(conn, doc_id, parse_run_id, projection_id, *, state, expected_proj
         reject('readback_token_missing')
     local = fetch_all(conn, 'SELECT * FROM kb_chunks WHERE projection_id=%s', (projection_id,))
     pg = fetch_all(conn, 'SELECT * FROM retrieval_chunks WHERE projection_id=%s', (projection_id,))
-    validate_chunk_rows(projection, token, local, pg)
-    staged = state == 'verified'
     active = state == 'active'
-    pg_state = 'staged' if staged else state
-    if (any(row.get('projection_status') != ('staged' if staged else 'verified') for row in local)
-            or any(row.get('is_searchable') is not active or row.get('lifecycle_status') != pg_state
-                   or row.get('retrieval_tier') != 'canonical' for row in pg)):
-        reject('readback_search_state_changed')
+    validate_chunk_rows(projection, token, local, pg, state='staged' if state == 'verified' else state)
     chunks = projection['chunks']
     lexical = fetch_all(conn, """SELECT r.chunk_id, r.chunk_tsv=to_tsvector('simple', e.lexical_document) AS matches
           FROM retrieval_chunks r JOIN unnest(%s::text[], %s::text[]) AS e(chunk_id, lexical_document)

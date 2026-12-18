@@ -1571,6 +1571,7 @@ def rollback_preview(conn, row: dict, user, target_pair: dict, expected_active_p
             parse_run_id=target_pair["parse_run_id"],
             projection=projection,
             write_token=projection_row["write_token"],
+            require_verified_local=True,
         )
     except CanonicalIngestError as exc:
         if exc.code not in _ROLLBACK_RETRIEVAL_UNAVAILABLE_CODES:

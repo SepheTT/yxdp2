@@ -1192,6 +1192,7 @@ def _verify_three_way_v3(
     projection: dict[str, Any],
     write_token: str,
     require_active_evidence: bool = False,
+    require_verified_local: bool = False,
 ) -> dict[str, Any]:
     """Compare exact projection identities, plus literal evidence for active reads."""
     from app.core.config import get_settings
@@ -1202,7 +1203,7 @@ def _verify_three_way_v3(
     _validate_projection_parent_membership(projection)
     projection_id = str(projection["projection_id"])
     expected = {_v3_identity_tuple(chunk) for chunk in projection.get("chunks") or []}
-    active_columns = ", evidence_text, projection_status" if require_active_evidence else ""
+    active_columns = ", evidence_text, projection_status" if require_active_evidence or require_verified_local else ""
     local_rows = fetch_all(
         conn,
         f"""SELECT kb_chunk_id, evidence_text_hash, search_text_hash, source_unit_id,
@@ -1248,12 +1249,15 @@ def _verify_three_way_v3(
             "three_way_mismatch",
             ";".join(f"{name}:{len(comparisons[name])}!={len(expected)}" for name in problems),
         )
-    if require_active_evidence:
+    if require_active_evidence or require_verified_local:
         expected_evidence = {chunk["chunk_id"]: chunk["evidence_text"] for chunk in projection["chunks"]}
         local_evidence = {
             row["kb_chunk_id"]: row["evidence_text"]
             for row in local_rows if row["projection_status"] == "verified"
         }
+        if require_verified_local and local_evidence != expected_evidence:
+            raise CanonicalIngestError(contract.STAGE_VERIFIED, "rollback_target_unavailable", "local_rows")
+    if require_active_evidence:
         searchable = {row["chunk_id"] for row in pg_rows if row.get("is_searchable")}
         if local_evidence != expected_evidence or searchable != set(expected_evidence):
             raise CanonicalIngestError(contract.STAGE_VERIFIED, "active_evidence_mismatch", projection_id)
@@ -2275,6 +2279,7 @@ def prepare_projection_pair_switch(
         parse_run_id=target_parse_run_id,
         projection=projection,
         write_token=str(target["write_token"]),
+        require_verified_local=True,
     )
     expected_count = int(target.get("chunk_count") or 0)
     if (

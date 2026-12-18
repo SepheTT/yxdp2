@@ -397,8 +397,10 @@ class TableCellTextTests(unittest.TestCase):
         for item in active+retained:
             parse,project_id=item['parse_run_id'],item['projection_id']
             row=projections.setdefault(project_id,projection(parse,digest(project_id),digest(parse)))
-            row.update(artifact_path=project_id,write_token='token')
+            state='active' if item in active else 'superseded'
+            row.update(artifact_path=project_id,write_token='token',status=state)
             runs[parse]['artifact_paths_json']=parse
+            runs[parse]['document_ir_hash']=row['document_ir_hash']
             objects[parse]={**fixture(),'parse_run_id':parse,'ir_hash':row['document_ir_hash']}
             chunk={'chunk_id':'chunk-'+parse,'evidence_text':'m²','search_text':'m² search',
                    'evidence_text_hash':digest('m²'),'search_text_hash':digest('m² search'),'source_ref':{'cell_ids':['table1-2-2']}}
@@ -406,6 +408,8 @@ class TableCellTextTests(unittest.TestCase):
                                  'projection_hash':row['projection_hash'],'document_ir_hash':row['document_ir_hash'],'chunks':[chunk]}
             table_rows,cell_rows=readback.expected_structure_rows(objects[parse])
             local_rows,pg_rows=readback.expected_chunk_rows(objects[project_id],'token')
+            local_rows[0]['projection_status']='verified'
+            pg_rows[0].update(is_searchable=state=='active',lifecycle_status=state,retrieval_tier='canonical')
             for name,rows in zip(tables,(local_rows,pg_rows,table_rows,cell_rows)):
                 tables[name].extend(rows)
             points.append({'id':int(hashlib.sha1(chunk['chunk_id'].encode()).hexdigest()[:15],16),'vector':[1.0],
@@ -420,6 +424,17 @@ class TableCellTextTests(unittest.TestCase):
               patch.object(kb_package,'load_projection_blob',side_effect=objects.__getitem__),
               patch.object(kb_package,'load_document_ir_blob',side_effect=objects.__getitem__)):
             kb_package.validate_cell_rollback_members(None,manifest,runs,repairs,projections,declared)
+            for row, field, bad, code in (
+                    (tables['kb_chunks'][1], 'projection_status', 'staged', 'readback_search_state_changed'),
+                    (tables['retrieval_chunks'][1], 'is_searchable', True, 'readback_search_state_changed'),
+                    (tables['retrieval_chunks'][1], 'lifecycle_status', 'staged', 'readback_search_state_changed'),
+                    (tables['retrieval_chunks'][0], 'retrieval_tier', 'semantic_search_unit', 'readback_search_state_changed'),
+                    (projections['projection'], 'status', 'active', 'rollback_projection_state_invalid'),
+                    (projections['projection'], 'activated_at', None, 'ancestry_invalid'),
+                    (projections['projection2'], 'status', 'verified', 'rollback_projection_state_invalid')):
+                with self.subTest(field=field,bad=bad), patch.dict(row,{field:bad}):
+                    with self.assertRaisesRegex(kb_package.Stop,code):
+                        kb_package.validate_cell_rollback_members(None,manifest,runs,repairs,projections,declared)
             with self.assertRaisesRegex(kb_package.Stop,'rollback_artifact_missing'):
                 kb_package.validate_cell_rollback_members(None,manifest,runs,repairs,projections,
                                                          {k:v for k,v in declared.items() if k!='parse'})
