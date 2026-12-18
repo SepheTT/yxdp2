@@ -1,9 +1,11 @@
 """Derive reviewed page edits while preserving immutable source objects."""
 from __future__ import annotations
 
-from collections import defaultdict
+from collections import Counter, defaultdict
+import re
 
 from app.services.document_distillation_scope import canonical_hash
+from app.services.document_page_repair_checked_slots import PageAlignment, compact, literal_offsets
 from app.services.document_page_repair_review import (
     ReviewError, check_page_review, contains, literal, overlaps, regions_overlap, union,
 )
@@ -140,34 +142,249 @@ def _check_old_body(page, body, coverage, regions):
         raise ReviewError("page_repair_old_block_review_invalid")
 
 
-def apply_page(ir, page, identity, repair_hash, raw_ocr=None, pixel_boxes=None):
+def _protected_blocks(blocks, dependencies, *, checked):
+    return [block for block in blocks if (
+        block["block_id"] in dependencies or (checked and len(set(block.get("page_numbers") or [])) > 1)
+        # The parser can emit a superscript-led note as ordinary text.
+        or (checked and re.match(r"^\s*\^\{[A-Za-z0-9*†‡]+\}", block.get("text") or ""))
+        or block.get("role_hint") in MARGIN_ROLES
+        or any(seg.get("operation_id") or seg.get("revert_operation_id")
+               for seg in block.get("text_supplement_segments") or []))]
+
+
+def _source_items(raw_ocr, page_no):
+    return [item for raw_page in (raw_ocr or {}).get("pages", [])
+            if raw_page.get("page_idx") == page_no - 1 for item in raw_page.get("items", [])]
+
+
+def freeze_checked_slice(ir, page, raw_ocr=None):
+    """Resolve and bind every old slot and only the edits this page can apply."""
+    coverage = {row["region_id"]: row for row in page["coverage"]}
+    regions = {row["region_id"]: row for row in page["image_layout"]["regions"]}
+    page["checked_slots_sha256"], page["checked_writes"] = checked_slice(ir, page, coverage, regions, raw_ocr)
+
+
+def _same_edit_window(opcodes, old_span, new_span):
+    """Every edit and every surviving character must stay in this old/new window."""
+    old_start, old_end = old_span
+    new_start, new_end = new_span
+    anchored = False
+    for tag, a, b, c, d in opcodes:
+        old_hit = max(a, old_start) < min(b, old_end)
+        new_hit = max(c, new_start) < min(d, new_end)
+        if not (old_hit or new_hit):
+            continue
+        if tag == "equal":
+            if not (old_hit and new_hit and max(a, old_start) - a == max(c, new_start) - c
+                    and min(b, old_end) - a == min(d, new_end) - c):
+                return False
+            anchored = True
+        elif not (old_start <= a <= b <= old_end and new_start <= c <= d <= new_end):
+            return False
+    return anchored
+
+
+def _checked_baseline(ir, page, raw_ocr):
+    from app.services import document_page_text_repair_service as service
+    from app.services.document_page_repair_checked_text import old_units
+
+    page_no = page["page_no"]
+    image = service._coordinates(page["render"])
+    units = {key: [unit for unit in ir.get(key, []) if service._has_page(unit, page_no)]
+             for key in ("blocks", "tables", "table_cells", "figures")}
+    blocks = units["blocks"]
+    raw = _source_items(raw_ocr, page_no)
+    if page["checked_text"]["old_units"] != old_units(units, page["render"], raw):
+        raise ReviewError("page_repair_checked_text_old_ir_changed")
+
+    dependencies = supplement_dependencies(ir)
+    visual = service._protected_units(ir, page_no)
+    protected = {_object_id(item): item for item in [*visual, *_protected_blocks(blocks, dependencies, checked=True)]}
+    by_id = {block["block_id"]: block for block in blocks}
+    # Full objects bind source identities, native frames, multiplicities, both
+    # slot fields, and ownership links. Keep the IR list order in the receipt.
+    slots = canonical_hash([page_no, units, sorted(protected), sorted(dependencies)])
+    id_counts = Counter(block["block_id"] for block in ir["blocks"])
+    if any(id_counts[key] != 1 for key in by_id):
+        raise ReviewError("page_repair_checked_text_ambiguous_slot")
+    boxes = {key: structure_box(block, page_no, image, blocks, raw) for key, block in by_id.items()}
+    protected_boxes = [box for item in protected.values()
+                       if (box := structure_box(item, page_no, image, blocks, raw))]
+    owners = {key: key for key in protected}
+    linked_owners = defaultdict(set)
+    for item in visual:
+        if item.get("table_id") or item.get("figure_id"):
+            for field in ("source_block_ids", "caption_block_ids", "footnote_block_ids"):
+                for key in item.get(field) or []:
+                    linked_owners[key].add(_object_id(item))
+            if item.get("source_block_id"):
+                linked_owners[item["source_block_id"]].add(_object_id(item))
+    owners.update((key, next(iter(values)) if len(values) == 1 else None) for key, values in linked_owners.items())
+    owners.update((cell["cell_id"], cell["table_id"]) for cell in units["table_cells"])
+    source_boxes = {unit["id"]: unit["bbox"] for unit in page["checked_text"]["old_units"]}
+    alignment = PageAlignment(page, page["checked_text"]["old_units"])
+    return slots, image, raw, visual, protected, dependencies, by_id, boxes, protected_boxes, owners, source_boxes, alignment
+
+
+def _writable_slot(block, page_no, protected, boxes, protected_boxes, slot_counts):
     from app.services import document_page_text_repair_service as service
 
-    coverage, regions = check_page_review(identity, page)
-    image = service._coordinates(page["render"])
-    page_no = page["page_no"]
-    blocks = service._ordered_blocks(ir, page_no)
-    dependencies = supplement_dependencies(ir)
-    source_items = [item for raw_page in (raw_ocr or {}).get("pages", [])
-                    if raw_page.get("page_idx") == page_no - 1 for item in raw_page.get("items", [])]
-    aliases, changes, consumed = apply_structure(ir, page, coverage, regions, image, repair_hash, source_items)
-    visual = service._protected_units(ir, page_no)
-    protected = {_object_id(item): item for item in visual if _object_id(item) not in consumed}
-    for block in blocks:
-        if (block["block_id"] in dependencies or block.get("role_hint") in MARGIN_ROLES
-                or block.get("text_supplement_segments") and any(
-                    seg.get("operation_id") or seg.get("revert_operation_id")
-                    for seg in block["text_supplement_segments"])):
-            if block["block_id"] in consumed:
-                raise ReviewError("page_repair_protected_block_changed")
-            protected[block["block_id"]] = block
+    key = block["block_id"]
+    box = boxes[key]
+    return (key not in protected and block.get("page_no") == page_no
+            and service._matches_body(block) and block.get("source_item_id")
+            and block.get("bbox") and box and slot_counts[block.get("page_order_index")] == 1
+            and not any(other != key and other_box and contains(other_box, box, tolerance=4)
+                        for other, other_box in boxes.items())
+            and not any(all(min(target[axis + 2], box[axis + 2]) - max(target[axis], box[axis]) > 4
+                            for axis in (0, 1)) for target in protected_boxes))
 
-    body = [b for b in blocks if b["block_id"] not in protected and b["block_id"] not in consumed]
-    if any(not service._matches_body(b) for b in body):
-        raise ReviewError("page_repair_table_figure_boundary")
-    _check_old_body(page, body, coverage, regions)
+
+def _deferred_target(alignment, start, end, source_boxes, protected_slots):
+    identifier = alignment.deferred_owner(start, end, source_boxes)
+    if identifier is None or (identifier in protected_slots and protected_slots[identifier] is None):
+        return {"kind": "unlocated", "target_id": None, "bbox": [0, 0, 1000, 1000]}
+    return {"kind": "deferred", "target_id": identifier, "bbox": source_boxes[identifier],
+            "protected_slot": protected_slots.get(identifier)}
+
+
+def partition_checked_page(ir, page, raw_ocr=None):
+    """Populate a checked draft from the immutable slots and the verified whole-page text."""
+    from app.services import document_page_text_repair_service as service
+    from app.services.document_page_repair_checked_text import text_layout
+
+    (_, _, _, _, protected, _, by_id, boxes, protected_boxes, protected_slots,
+     source_boxes, alignment) = _checked_baseline(ir, page, raw_ocr)
+    counts = Counter(block.get("page_order_index") for block in by_id.values())
+    candidates = []
+    for key, block in by_id.items():
+        if key not in alignment.old_offsets or not _writable_slot(
+                block, page["page_no"], protected, boxes, protected_boxes, counts):
+            continue
+        span = alignment.window(key, boxes[key])
+        if not span or span[0] >= span[1] or not alignment.line_boundaries.issuperset(span):
+            continue
+        before = alignment.old_offsets[key]
+        if (alignment.old_text[slice(*before)] != alignment.new_text[slice(*span)]
+                and _same_edit_window(alignment.opcodes, before, span)):
+            candidates.append((span, block["page_order_index"], key))
+
+    # An overlapping or reversed candidate has no independent, ordered slot.
+    candidates.sort()
+    selected = [(start, end, key) for index, ((start, end), order, key) in enumerate(candidates)
+                if all(other_end <= start and other_order < order if i < index
+                       else end <= other_start and order < other_order
+                       for i, ((other_start, other_end), other_order, _) in enumerate(candidates) if i != index)]
+    coverage, drafts = [], []
+
+    def put(start, end, key=None):
+        if start == end:
+            return
+        region = f"checked-{start}-{end}"
+        text = alignment.fragment(start, end)
+        row = {"region_id": region, "order": len(coverage) + 1, "column": "checked", "text": text}
+        if key is None:
+            row.update(_deferred_target(alignment, start, end, source_boxes, protected_slots))
+            row["reason"] = "沿用活跃原文" if row["kind"] == "deferred" else "无唯一原槽"
+        else:
+            row.update(kind="body", target_id=key, bbox=boxes[key])
+            drafts.append({"draft_id": key, "region_ids": [region], "kind": "paragraph", "text": text,
+                           "bbox": boxes[key], "page_order_index": by_id[key]["page_order_index"]})
+        coverage.append(row)
+
+    cursor = 0
+    for start, end, key in [*selected, (len(alignment.new_text), len(alignment.new_text), None)]:
+        for stop in sorted({position for position in alignment.line_boundaries if cursor < position < start} | {start}):
+            put(cursor, stop)
+            cursor = stop
+        put(start, end, key)
+        cursor = end
+
+    text = "\n\n".join(draft["text"] for draft in drafts)
+    page.update(coverage=coverage, body_blocks=drafts, confirmed_text=text, confirmed_sha256=service.text_sha256(text),
+                structure_operations=[], replace_old_blocks=[])
+    page["image_layout"] = text_layout(page)
+    return alignment
+
+
+def checked_slice(ir, page, coverage, regions, raw_ocr=None):
+    from app.services import document_page_text_repair_service as service
+
+    if page.get("replace_old_blocks") or "checked_body_order" in page or page.get("structure_operations"):
+        raise ReviewError("page_repair_checked_text_write_scope_changed")
+    (slots, image, raw, visual, protected, dependencies, by_id, boxes, protected_boxes, protected_slots,
+     source_boxes, alignment) = _checked_baseline(ir, page, raw_ocr)
+    page_no = page["page_no"]
+    blocks = list(by_id.values())
+    _, destinations = _check_protected(ir, page, coverage, regions, image, blocks, raw, dependencies,
+                                        visual, protected, {}, None, checked=True)
+    ordered = sorted(coverage.values(), key=lambda row: row["order"])
+    new_text, new_offsets = literal_offsets(ordered, "region_id")
+    for row in ordered:
+        if row["kind"] in {"deferred", "unlocated"}:
+            region = row["region_id"]
+            expected = _deferred_target(alignment, *new_offsets[region], source_boxes, protected_slots)
+            if (any(row.get(key) != value for key, value in expected.items())
+                    or row.get("protected_slot") != expected.get("protected_slot")
+                    or regions[region]["bbox"] != expected["bbox"]):
+                raise ReviewError("page_repair_checked_text_deferred_destination_changed")
+    slot_counts = Counter(block.get("page_order_index") for block in blocks)
+    writes = []
+    previous_order = -1
+    for draft in page["body_blocks"]:
+        key = draft["draft_id"]
+        original = by_id.get(key)
+        order = draft["page_order_index"]
+        box = boxes.get(key)
+        ids = draft["region_ids"]
+        if (original is None or key in protected or original.get("page_no") != page_no
+                or not service._matches_body(original) or not original.get("source_item_id")
+                or not original.get("bbox") or not box
+                or order != original.get("page_order_index") or order <= previous_order
+                or any(not contains(box, regions[i]["bbox"], tolerance=4) for i in ids)
+                or any(other != key and other_box and any(
+                    contains(other_box, regions[i]["bbox"], tolerance=4) for i in ids
+                ) for other, other_box in boxes.items())):
+            raise ReviewError("page_repair_checked_text_ambiguous_slot")
+        if any(any((row["order"] < coverage[ids[0]]["order"])
+                   != (service._block_order(protected[target]) < order) for row in rows)
+               for target, rows in destinations.items()):
+            raise ReviewError("page_repair_protected_region_order_conflict")
+        previous_order = order
+
+        text = draft["text"]
+        if compact(text) == compact(original.get("text") or ""):
+            continue
+        span = (new_offsets[ids[0]][0], new_offsets[ids[-1]][1])
+        if (key not in alignment.old_offsets
+                or not _writable_slot(original, page_no, protected, boxes, protected_boxes, slot_counts)
+                or [row["region_id"] for row in ordered
+                    if coverage[ids[0]]["order"] <= row["order"] <= coverage[ids[-1]]["order"]] != ids
+                or not alignment.line_boundaries.issuperset(span)
+                or alignment.window(key, box) != span
+                or not _same_edit_window(alignment.opcodes, alignment.old_offsets[key], span)):
+            raise ReviewError("page_repair_checked_text_edit_unverified")
+        writes.append({"block_id": key, "block_sha256": canonical_hash(original), "page_no": page_no,
+                       "bbox": original["bbox"], "source_item_id": original["source_item_id"],
+                       "page_order_index": order, "region_ids": ids, "text": text})
+    if new_text != alignment.new_text:
+        raise ReviewError("page_repair_checked_text_destination_changed")
+    return slots, writes
+
+
+def _check_protected(ir, page, coverage, regions, image, blocks, source_items, dependencies,
+                     visual, protected, aliases, repair_hash, *, checked=False):
+    from app.services import document_page_text_repair_service as service
+    from app.services.document_page_repair_checked_text import checked_literal
+
+    page_no = page["page_no"]
+    compare = checked_literal if checked else literal
+    assigned = {row["target_id"] for row in coverage.values()
+                if row["kind"] not in {"body", "decoration", "deferred", "unlocated"}}
     boxes = {}
     for identifier, value in protected.items():
+        if checked and identifier not in assigned:
+            continue
         box = structure_box(value, page_no, image, blocks, source_items)
         if box is None and value.get("table_id"):
             box = _ordered_table_box(value, ir, page, coverage, regions)
@@ -183,7 +400,7 @@ def apply_page(ir, page, identity, repair_hash, raw_ocr=None, pixel_boxes=None):
                      if row["kind"] == "table" and literal(row["text"])}
     for region_id, row in coverage.items():
         kind = row["kind"]
-        if kind in {"body", "decoration"}:
+        if kind in {"body", "decoration", "deferred", "unlocated"}:
             if kind == "decoration":
                 box = regions[region_id]["bbox"]
                 for identifier, protected_box in boxes.items():
@@ -226,7 +443,9 @@ def apply_page(ir, page, identity, repair_hash, raw_ocr=None, pixel_boxes=None):
             destinations[target].append(row)
 
     for identifier, value in protected.items():
-        rows = sorted(destinations[identifier], key=lambda row: row["order"])
+        rows = sorted(destinations.get(identifier, ()), key=lambda row: row["order"])
+        if checked and not rows:
+            continue
         if identifier in inherited_decoration and not rows:
             continue
         if (not rows and value.get("block_kind") in {"figure", "image"}
@@ -241,7 +460,7 @@ def apply_page(ir, page, identity, repair_hash, raw_ocr=None, pixel_boxes=None):
         if not rows and identifier not in aliases.values():
             if value.get("text") or value.get("table_id") or value.get("figure_id"):
                 raise ReviewError("page_repair_protected_region_unaccounted")
-        if value.get("text") and literal(value["text"]) != "".join(literal(r["text"]) for r in rows):
+        if value.get("text") and compare(value["text"]) != "".join(compare(r["text"]) for r in rows):
             raise ReviewError("page_repair_protected_region_conflict")
         if value.get("table_id"):
             table_witnesses = [(i, row) for i, row in coverage.items() if row["kind"] == "table"
@@ -253,13 +472,53 @@ def apply_page(ir, page, identity, repair_hash, raw_ocr=None, pixel_boxes=None):
                 raise ReviewError("page_repair_active_table_requires_structure_repair")
             notes = [row for row in rows if row["kind"] == "table_note"]
             reviewed = value.get("reviewed_table_notes") or {}
-            added = any(ref["repair_hash"] == repair_hash and ref["operation"] == "add_table"
-                        for ref in value.get("page_repair_regions", []))
+            added = not checked and any(ref["repair_hash"] == repair_hash and ref["operation"] == "add_table"
+                                        for ref in value.get("page_repair_regions", []))
             expected_notes = [note for index, note in enumerate(value.get("footnote") or [], 1)
-                              if reviewed.get(str(index), {}).get("source", {}).get("repair_hash") != repair_hash]
-            if not added and "".join(note_literal(note) for note in expected_notes) != "".join(
+                              if checked or reviewed.get(str(index), {}).get("source", {}).get("repair_hash")
+                              != repair_hash]
+            if not added and (not checked or notes) and "".join(note_literal(note) for note in expected_notes) != "".join(
                     note_literal(row["text"]) for row in notes):
                 raise ReviewError("page_repair_protected_region_conflict")
+    return boxes, destinations
+
+
+def apply_page(ir, page, identity, repair_hash, raw_ocr=None, pixel_boxes=None):
+    from app.services import document_page_text_repair_service as service
+    from app.services.document_page_repair_checked_text import METHOD
+
+    coverage, regions = check_page_review(identity, page)
+    if page.get("evidence_method") == METHOD:
+        slots, writes = checked_slice(ir, page, coverage, regions, raw_ocr)
+        if page.get("checked_slots_sha256") != slots or page.get("checked_writes") != writes:
+            raise ReviewError("page_repair_checked_text_write_scope_changed")
+        edits = {write["block_id"]: write for write in writes}
+        ir["blocks"] = [
+            service._new_v2_block(page, edits[block["block_id"]], identity, repair_hash, original=block)
+            if block["block_id"] in edits else block
+            for block in ir["blocks"]
+        ]
+        return set()
+
+    image = service._coordinates(page["render"])
+    page_no = page["page_no"]
+    blocks = service._ordered_blocks(ir, page_no)
+    dependencies = supplement_dependencies(ir)
+    source_items = _source_items(raw_ocr, page_no)
+    aliases, changes, consumed = apply_structure(ir, page, coverage, regions, image, repair_hash, source_items)
+    visual = service._protected_units(ir, page_no)
+    protected = {_object_id(item): item for item in visual if _object_id(item) not in consumed}
+    for block in _protected_blocks(blocks, dependencies, checked=False):
+        if block["block_id"] in consumed:
+            raise ReviewError("page_repair_protected_block_changed")
+        protected[block["block_id"]] = block
+
+    body = [b for b in blocks if b["block_id"] not in protected and b["block_id"] not in consumed]
+    if any(not service._matches_body(b) for b in body):
+        raise ReviewError("page_repair_table_figure_boundary")
+    _check_old_body(page, body, coverage, regions)
+    boxes, destinations = _check_protected(ir, page, coverage, regions, image, blocks, source_items,
+                                           dependencies, visual, protected, aliases, repair_hash)
     pixel_boxes = pixel_boxes or {}
     reserved_regions = [regions[i] for i, row in coverage.items()
                         if row["kind"] not in {"body", "decoration"}]
