@@ -109,19 +109,52 @@ class SourceRefUnwrap(unittest.TestCase):
                 self.assert_rejected(self.run_gate(self.report([{'source_ref': wrapped}])),
                                      'PATIENT_RECORD_SOURCE_INVALID', wrapped)
 
-    def test_foreign_real_receipt_is_identity_failure_and_blocks_report(self):  # 7
+    def test_wrapped_foreign_receipt_is_removed_locally(self):  # 7, review P1 ① ②
         wrapped = f'page_no=9, source_line={FOREIGN}'
         result = self.run_gate(self.report([{'source_ref': wrapped}], [{'source_ref': RECEIPT}]))
-        rejections = result['audit']['rejections']
-        self.assertIn({'path': 'facts[0]', 'reason': 'frozen_identity_mismatch', 'source_ref': wrapped}, rejections)
-        # Same report-level outcome as a bare foreign receipt: authority failures are never local.
-        self.assertEqual(result['output_object']['record_evidence_status'], 'blocked')
-        self.assertEqual(result['status'], 'failed')
-        self.assertEqual(result['error'], 'PATIENT_RECORD_REPORT_INVALID')
+        rejections = [r for r in result['audit']['rejections'] if 'source_ref' in r]
+        self.assertEqual(rejections, [{'path': 'facts[0]', 'reason': 'PATIENT_RECORD_SOURCE_INVALID',
+                                       'source_ref': wrapped}])
+        self.assertEqual([f['fact_id'] for f in self.verified(result)], ['f2'])
+        self.assertEqual(result['status'], 'success')
+        self.assertEqual(result['output_object']['record_evidence_status'], 'partial')
         self.assertNotIn('source_ref_unwrapped', result['audit']['warnings'])
-        bare = self.run_gate(self.report([{'source_ref': FOREIGN}], [{'source_ref': RECEIPT}]))
-        self.assertEqual((bare['status'], bare['output_object']['record_evidence_status']),
-                         (result['status'], result['output_object']['record_evidence_status']))
+        self.assertNotIn('source_ref_unwrapped_count', result['audit'])
+
+    def test_this_run_receipt_with_other_frozen_identity_still_blocks(self):  # review P1 ③
+        self.sources[UNSENT]['version_id'] = 'other-version'
+        self.delivery.ranges[UNSENT] = [(0, len(TEXTS['lab']))]
+        wrapped = f'page_no=1, source_line={UNSENT}'
+        result = self.run_gate(self.report([{'source_ref': wrapped}], [{'source_ref': RECEIPT}]))
+        self.assertIn({'path': 'facts[0]', 'reason': 'frozen_identity_mismatch', 'source_ref': wrapped},
+                      result['audit']['rejections'])
+        self.assertEqual((result['status'], result['output_object']['record_evidence_status']), ('failed', 'blocked'))
+        self.assertNotIn('source_ref_unwrapped_count', result['audit'])
+
+    def test_bare_foreign_receipt_keeps_baseline_behaviour(self):  # review P1 ④
+        report = self.report([{'source_ref': FOREIGN}], [{'source_ref': RECEIPT}])
+        result = self.run_gate(report)
+        with patch.object(gate, '_unwrapped_record_claim', return_value=None):
+            baseline = self.run_gate(report)
+        self.assertEqual(result, baseline)
+        self.assertIn({'path': 'facts[0]', 'reason': 'frozen_identity_mismatch', 'source_ref': FOREIGN},
+                      result['audit']['rejections'])
+        self.assertEqual((result['status'], result['output_object']['record_evidence_status']), ('failed', 'blocked'))
+
+    def test_subrange_across_delivery_gap_is_rejected(self):  # review P2
+        self.delivery.ranges[RECEIPT] = [(0, 4), (8, 12)]
+        wrapped = f'page_no=187, source_line={RECEIPT}'
+        result = self.run_gate(self.report([{'source_ref': wrapped, 'subrange': {'start': 2, 'end': 10}}]))
+        self.assert_rejected(result, 'ref_not_delivered_to_model', wrapped)
+
+    def test_one_fact_with_one_good_and_one_failed_wrapped_ref(self):  # review P2: ref-level count
+        good, bad = f'p1 {RECEIPT}', f'page_no=1, source_line={UNSENT}'
+        result = self.run_gate(self.report([{'source_ref': good}, {'source_ref': bad}]))
+        self.assertEqual(self.verified(result), [])  # the fact needs every ref; it is removed as before
+        self.assertEqual([(r['reason'], r['source_ref']) for r in result['audit']['rejections'] if 'source_ref' in r],
+                         [('ref_not_delivered_to_model', bad)])
+        self.assertEqual(result['audit']['source_ref_unwrapped_count'], 1)
+        self.assertEqual(result['audit']['warnings'].count('source_ref_unwrapped'), 1)
 
     def test_unknown_id_and_undelivered_receipt_stay_rejected(self):  # 8, 9
         for wrapped, reason in ((f'page_no=1, source_line={MISSING}', 'PATIENT_RECORD_SOURCE_INVALID'),

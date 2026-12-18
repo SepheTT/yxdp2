@@ -285,19 +285,25 @@ _UUID_CANDIDATE = re.compile(r'(?<![0-9A-Fa-f-])[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0
                              r'[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}(?![0-9A-Fa-f-])')
 
 
-def _unwrapped_record_claim(claim):
+def _unwrapped_record_claim(conn, run_id, claim):
     """Return the claim with its receipt ID when a wrapper holds exactly one.
 
     Receipts are lower-case uuid4 strings. Candidates are counted without
     regard to case, and the single one must already be canonical: nothing is
-    repaired, and wrapper numbers (pages, lines) are never used. The returned
-    claim still passes every receipt and delivery check.
+    repaired, and wrapper numbers (pages, lines) are never used. The ID must be
+    a receipt of this run; otherwise the original string stays and is rejected
+    locally as before. The returned claim still passes every receipt and
+    delivery check.
     """
     ref = claim.get('source_ref') if isinstance(claim, dict) else None
     if not isinstance(ref, str) or ref.startswith('sup_') or _UUID_CANDIDATE.fullmatch(ref):
         return None
     found = _UUID_CANDIDATE.findall(ref)
     if len(found) != 1 or found[0] != found[0].lower():
+        return None
+    try:
+        contexts.receipt_context(conn, run_id, found[0])
+    except HTTPException:
         return None
     return {**claim, 'source_ref': found[0]}
 
@@ -1486,7 +1492,7 @@ def validate_report(conn, run_id, raw, registry=None, *, medication_deliveries=(
             calculation = getattr(model_delivery, 'computations', {}).get(fact['fact_id'])
             claims, unwrapped = [], {}
             for position, claim in enumerate(fact['record_refs']):
-                bare = (_unwrapped_record_claim(claim)
+                bare = (_unwrapped_record_claim(conn, run_id, claim)
                         if getattr(model_delivery, 'skill_defined_scope', False) else None)
                 if bare:
                     unwrapped[position] = True
