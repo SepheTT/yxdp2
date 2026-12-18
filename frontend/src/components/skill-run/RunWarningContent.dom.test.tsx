@@ -51,6 +51,8 @@ try {
   const chinese = render(<RunWarningContent {...warningProps({ message: "已删除 2 个未核实条目", code: "unknown" })} />);
   assert.ok(chinese.getByText("已删除 2 个未核实条目")); cleanup();
   assert.equal(runWarningPresentation("文件缺失，请核对").message, "文件缺失，请核对");
+  // Host-side citation repair is audit-only: readers see nothing, admins keep the code.
+  assert.deepEqual(runWarningPresentation("source_ref_unwrapped"), { message: "", technical: "source_ref_unwrapped" });
   const original = "病历分析报告\n病历引用状态：not_found\n问题提示；病历引用状态：partial；依据状态：source_verified\n原文：病历引用状态：not_found";
   assert.equal(patientRecordReportText(original), "病历分析报告\n病历引用状态：未找到\n问题提示；病历引用状态：部分未核实；依据状态：来源已核实\n原文：病历引用状态：not_found");
   assert.equal(patientRecordReportText("普通模型输出 病历引用状态：not_found"), "普通模型输出 病历引用状态：not_found");
