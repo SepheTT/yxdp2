@@ -371,10 +371,11 @@ def _format_checked_text(text, style):
     return text.translate(_PLAIN_LETTERS)
 
 
-def splice_findings(text, boundaries):
+def splice_findings(text, boundaries, *, retained_artifacts=()):
     findings = {}
     artifacts = list(_SPLICE_ARTIFACT.finditer(text))
-    for boundary in sorted(set(boundaries)):
+    boundaries = sorted(set(boundaries))
+    for boundary in boundaries:
         start, end = max(0, boundary - SPLICE_CONTEXT), min(len(text), boundary + SPLICE_CONTEXT)
         window = text[start:end]
         matches = [(match.start(), match[0], "artifact") for match in artifacts
@@ -389,10 +390,27 @@ def splice_findings(text, boundaries):
         for offset, literal, kind in matches:
             findings.setdefault((offset, literal, kind), {
                 "offset": offset, "kind": kind, "text": literal, "boundary": boundary, "context": window})
+    # A proof may separate a previously detected artifact from its join. Only
+    # recheck regex matches overlapping characters retained from that artifact.
+    for match in artifacts:
+        if any(start < match.end() and match.start() < end for start, end in retained_artifacts):
+            offset, end = match.span()
+            findings.setdefault((offset, match[0], "artifact"), {
+                "offset": offset, "kind": "artifact", "text": match[0],
+                "boundary": min(boundaries, key=lambda boundary: abs(boundary - offset)),
+                "context": text[max(0, offset - SPLICE_CONTEXT):end + SPLICE_CONTEXT]})
     return list(findings.values())
 
 
-def assemble_checked_text(old, new, differences, decisions, style, *, trace=None):
+def _transfer_boundaries(boundaries, opcodes, old_length, new_length):
+    offsets = [c + min(offset - a, d - c) for _, a, b, c, d in opcodes
+               for offset in boundaries if a <= offset < b]
+    if old_length in boundaries:
+        offsets.append(new_length)
+    return offsets
+
+
+def _assemble_checked_text(old, new, differences, decisions, style, *, trace=None):
     edits = [] if trace is not None else None
     raw, boundaries = _apply_differences(old, new, differences, decisions, edits=edits)
     if trace is not None:
@@ -401,15 +419,15 @@ def assemble_checked_text(old, new, differences, decisions, style, *, trace=None
     if final != raw:
         # Transfer joins through the declared display convention. The draft is
         # still built solely from source ranges and explicit decisions.
-        offsets = []
         formatting = SequenceMatcher(None, raw, final, autojunk=False).get_opcodes()
         if trace is not None:
             trace.append((raw, final, [(a, b, c, d, None, []) for tag, a, b, c, d in formatting if tag != "equal"]))
-        for _, a, b, c, d in formatting:
-            offsets.extend(c + min(offset - a, d - c) for offset in boundaries if a <= offset < b)
-        if len(raw) in boundaries:
-            offsets.append(len(final))
-        boundaries = offsets
+        boundaries = _transfer_boundaries(boundaries, formatting, len(raw), len(final))
+    return final, boundaries
+
+
+def assemble_checked_text(old, new, differences, decisions, style, *, trace=None):
+    final, boundaries = _assemble_checked_text(old, new, differences, decisions, style, trace=trace)
     return final, splice_findings(final, boundaries)
 
 
@@ -446,9 +464,13 @@ def _proof_entry(entries, row):
     return entries[index]
 
 
-def apply_page_proof(page, draft, lines, *, trace=None):
+def apply_page_proof(page, draft, lines, *, trace=None, boundaries=()):
     """Replay image-backed character ranges against the assembled page draft."""
     evidence = page["checked_text"]
+    # Repeats are checked across the transferred join itself. Artifacts can be
+    # some distance from that join, so retain their original literal ranges.
+    artifacts = [(row["offset"], row["offset"] + len(row["text"]))
+                 for row in splice_findings(draft, boundaries) if row["kind"] == "artifact"]
     try:
         entries = _proof_entries(page, evidence)
         rows = evidence.get("page_adjudications", [])
@@ -464,7 +486,8 @@ def apply_page_proof(page, draft, lines, *, trace=None):
         for row in evidence["line_adjudications"]:
             if "proof_entry" in row:
                 _proof_entry(entries, row)
-        pieces, joins, edits = [], [], []
+                used.add(row["proof_entry"])
+        pieces, joins, edits, unchanged_ranges = [], [], [], []
         cursor = length = 0
         for row in rows:
             _check_decision(row, lines)
@@ -478,21 +501,42 @@ def apply_page_proof(page, draft, lines, *, trace=None):
             used.add(row["proof_entry"])
             unchanged = draft[cursor:start]
             pieces.extend((unchanged, after))
+            joins.extend(length + offset - cursor for offset in boundaries if cursor <= offset < start)
+            unchanged_ranges.append((cursor, start, length))
             length += len(unchanged)
+            inside = [offset - start for offset in boundaries if start <= offset < end]
             if before != after:
                 joins.extend((length, length + len(after)))
                 edits.append((start, end, length, length + len(after), row, []))
+                # A proof edit may leave an earlier splice inside its range.
+                # Check that join in the revised literal as well as both new edges.
+                if inside or any(low < end and start < high for low, high in artifacts):
+                    opcodes = SequenceMatcher(None, before, after, autojunk=False).get_opcodes()
+                    inside = _transfer_boundaries(inside, opcodes, len(before), len(after))
+                    unchanged_ranges.extend((start + a, start + b, length + c)
+                                            for tag, a, b, c, _ in opcodes if tag == "equal")
+            else:
+                unchanged_ranges.append((start, end, length))
+            joins.extend(length + offset for offset in inside)
             length += len(after)
             cursor = end
         if len(used) != len(entries):
             raise ValueError
         pieces.append(draft[cursor:])
+        joins.extend(length + offset - cursor for offset in boundaries if cursor <= offset)
+        unchanged_ranges.append((cursor, len(draft), length))
     except (AttributeError, KeyError, TypeError, ValueError) as exc:
         raise ReviewError(ADJUDICATION_ERROR) from exc
     final = "".join(pieces)
     if trace is not None:
         trace.append((draft, final, edits))
-    return final, splice_findings(final, joins)
+    retained_artifacts = []
+    for left, right, destination in unchanged_ranges:
+        for low, high in artifacts:
+            start, end = max(left, low), min(right, high)
+            if start < end:
+                retained_artifacts.append((destination + start - left, destination + end - left))
+    return final, splice_findings(final, joins, retained_artifacts=retained_artifacts)
 
 
 def _missing_lines(lines, final, *, excluded=(), occupied=()):
@@ -650,9 +694,8 @@ def reconstruct_checked_text(page, *, trace=None):
         decision = decisions[row["id"]]
         if decision.get("choice") == "unclear" and decision["text"] != row["old_ir"]:
             raise ReviewError(ADJUDICATION_ERROR)
-    final, findings = assemble_checked_text(old, new, differences, decisions, evidence.get("text_format"), trace=trace)
-    _require_clean_splices(findings)
-    final, findings = apply_page_proof(page, final, lines, trace=trace)
+    final, boundaries = _assemble_checked_text(old, new, differences, decisions, evidence.get("text_format"), trace=trace)
+    final, findings = apply_page_proof(page, final, lines, trace=trace, boundaries=boundaries)
     _require_clean_splices(findings)
     final = _verify_line_dispositions(evidence["line_adjudications"], lines, final, trace=trace)
     return differences, omissions, final
