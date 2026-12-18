@@ -382,6 +382,77 @@ class CheckedTextTest(unittest.TestCase):
                 with self.assertRaises(checked.SpliceReviewError):
                     self.seal(approval, page, png)
 
+    def test_page_proof_local_expansion_cannot_hide_a_previously_found_artifact(self):
+        literal = "甲乙丙丁戊己庚辛壬癸子丑寅卯辰巳午未申酉戌亥"
+        expansion = "一二三四五六七八九十百千万"
+        for remove_artifact in (False, True):
+            with self.subTest(remove_artifact=remove_artifact):
+                png, approval, ir = approval_fixture()
+                del approval["pages"][1:]
+                page = approval["pages"][0]
+                evidence = page["checked_text"]
+                evidence["adjudications"][0]["text"] = "μg□" + literal
+                old, new, lines = checked._page_readings(page)
+                draft, boundaries = checked._assemble_checked_text(
+                    old, new, evidence["differences"], {row["id"]: row for row in evidence["adjudications"]}, None)
+                self.assertEqual(boundaries, [1, 26, 27])
+                self.assertEqual([(row["offset"], row["text"]) for row in checked.splice_findings(draft, boundaries)],
+                                 [(3, "□")])
+                replacement = draft[:3] + expansion + draft[4 if remove_artifact else 3:19]
+                final = replacement + draft[19:]
+                self.set_page_proof(page, [{"type": "wrong", "where": "正文", "image_text": replacement}], [{
+                    "span": [0, 19], "before": draft[:19], "text": replacement, "proof_entry": 0,
+                    "basis": [{"bbox": page["coverage"][0]["bbox"]}], "reviewer": "裁定人"}])
+
+                if remove_artifact:
+                    self.assertEqual(checked.reconstruct_checked_text(page)[2], final)
+                    v2.partition_checked_page(ir, page)
+                    v2.freeze_checked_slice(ir, page)
+                    self.seal(approval, page, png)
+                    task = review.review_task(approval["identity"], 2, page["image_layout"])
+                    whole.check_sealed_approval(task, page, approval)
+                    self.assertEqual(checked.verify_destinations(page)["final_text"], final)
+                    continue
+
+                with self.assertRaises(checked.SpliceReviewError) as caught:
+                    checked.reconstruct_checked_text(page)
+                self.assertEqual([(row["offset"], row["text"]) for row in caught.exception.findings], [(16, "□")])
+                with self.assertRaises(checked.SpliceReviewError):
+                    v2.partition_checked_page(ir, page)
+
+                # Create the same self-consistent, unsafe seal the previous
+                # gate accepted, including the real destination and slot hashes.
+                splice_findings = checked.splice_findings
+                with patch.object(checked, "splice_findings",
+                                  side_effect=lambda text, boundaries, **_: splice_findings(text, boundaries)):
+                    v2.partition_checked_page(ir, page)
+                    v2.freeze_checked_slice(ir, page)
+                    self.seal(approval, page, png)
+                    task = review.review_task(approval["identity"], 2, page["image_layout"])
+                    whole.check_sealed_approval(task, page, approval)
+                with self.assertRaises(checked.SpliceReviewError):
+                    self.seal(approval, page, png)
+                with self.assertRaisesRegex(review.ReviewError, "proof_changed") as replay:
+                    whole.check_sealed_approval(task, page, approval)
+                self.assertIsInstance(replay.exception.__cause__, checked.SpliceReviewError)
+
+    def test_page_proof_rechecks_only_the_surviving_artifact_range(self):
+        _, approval, _ = approval_fixture()
+        page = approval["pages"][0]
+        _, _, lines = checked._page_readings(page)
+        draft = "2μg，，，" + "甲乙丙丁戊己庚辛壬癸子丑寅卯辰巳午未申酉戌亥" * 3 + "□"
+        expansion = "一二三四五六七八九十百千万"
+        for punctuation in ("，，", "，", ""):
+            with self.subTest(punctuation=punctuation):
+                after = draft[:3] + expansion + punctuation + draft[6:19]
+                self.set_page_proof(page, [{"type": "wrong", "where": "正文", "image_text": after}], [{
+                    "span": [0, 19], "before": draft[:19], "text": after, "proof_entry": 0,
+                    "basis": [{"bbox": page["coverage"][0]["bbox"]}], "reviewer": "裁定人"}])
+                final, findings = checked.apply_page_proof(page, draft, lines, boundaries=[1])
+                self.assertEqual(final, after + draft[19:])
+                self.assertEqual([(row["offset"], row["text"]) for row in findings],
+                                 [(16, punctuation)] if len(punctuation) > 1 else [])
+
     def test_line_only_proof_is_consumed_and_line_disposition_is_still_verified(self):
         png, approval, _ = approval_fixture()
         page = approval["pages"][0]

@@ -371,10 +371,11 @@ def _format_checked_text(text, style):
     return text.translate(_PLAIN_LETTERS)
 
 
-def splice_findings(text, boundaries):
+def splice_findings(text, boundaries, *, retained_artifacts=()):
     findings = {}
     artifacts = list(_SPLICE_ARTIFACT.finditer(text))
-    for boundary in sorted(set(boundaries)):
+    boundaries = sorted(set(boundaries))
+    for boundary in boundaries:
         start, end = max(0, boundary - SPLICE_CONTEXT), min(len(text), boundary + SPLICE_CONTEXT)
         window = text[start:end]
         matches = [(match.start(), match[0], "artifact") for match in artifacts
@@ -389,6 +390,15 @@ def splice_findings(text, boundaries):
         for offset, literal, kind in matches:
             findings.setdefault((offset, literal, kind), {
                 "offset": offset, "kind": kind, "text": literal, "boundary": boundary, "context": window})
+    # A proof may separate a previously detected artifact from its join. Only
+    # recheck regex matches overlapping characters retained from that artifact.
+    for match in artifacts:
+        if any(start < match.end() and match.start() < end for start, end in retained_artifacts):
+            offset, end = match.span()
+            findings.setdefault((offset, match[0], "artifact"), {
+                "offset": offset, "kind": "artifact", "text": match[0],
+                "boundary": min(boundaries, key=lambda boundary: abs(boundary - offset)),
+                "context": text[max(0, offset - SPLICE_CONTEXT):end + SPLICE_CONTEXT]})
     return list(findings.values())
 
 
@@ -457,6 +467,10 @@ def _proof_entry(entries, row):
 def apply_page_proof(page, draft, lines, *, trace=None, boundaries=()):
     """Replay image-backed character ranges against the assembled page draft."""
     evidence = page["checked_text"]
+    # Repeats are checked across the transferred join itself. Artifacts can be
+    # some distance from that join, so retain their original literal ranges.
+    artifacts = [(row["offset"], row["offset"] + len(row["text"]))
+                 for row in splice_findings(draft, boundaries) if row["kind"] == "artifact"]
     try:
         entries = _proof_entries(page, evidence)
         rows = evidence.get("page_adjudications", [])
@@ -473,7 +487,7 @@ def apply_page_proof(page, draft, lines, *, trace=None, boundaries=()):
             if "proof_entry" in row:
                 _proof_entry(entries, row)
                 used.add(row["proof_entry"])
-        pieces, joins, edits = [], [], []
+        pieces, joins, edits, unchanged_ranges = [], [], [], []
         cursor = length = 0
         for row in rows:
             _check_decision(row, lines)
@@ -488,6 +502,7 @@ def apply_page_proof(page, draft, lines, *, trace=None, boundaries=()):
             unchanged = draft[cursor:start]
             pieces.extend((unchanged, after))
             joins.extend(length + offset - cursor for offset in boundaries if cursor <= offset < start)
+            unchanged_ranges.append((cursor, start, length))
             length += len(unchanged)
             inside = [offset - start for offset in boundaries if start <= offset < end]
             if before != after:
@@ -495,9 +510,13 @@ def apply_page_proof(page, draft, lines, *, trace=None, boundaries=()):
                 edits.append((start, end, length, length + len(after), row, []))
                 # A proof edit may leave an earlier splice inside its range.
                 # Check that join in the revised literal as well as both new edges.
-                if inside:
+                if inside or any(low < end and start < high for low, high in artifacts):
                     opcodes = SequenceMatcher(None, before, after, autojunk=False).get_opcodes()
                     inside = _transfer_boundaries(inside, opcodes, len(before), len(after))
+                    unchanged_ranges.extend((start + a, start + b, length + c)
+                                            for tag, a, b, c, _ in opcodes if tag == "equal")
+            else:
+                unchanged_ranges.append((start, end, length))
             joins.extend(length + offset for offset in inside)
             length += len(after)
             cursor = end
@@ -505,12 +524,19 @@ def apply_page_proof(page, draft, lines, *, trace=None, boundaries=()):
             raise ValueError
         pieces.append(draft[cursor:])
         joins.extend(length + offset - cursor for offset in boundaries if cursor <= offset)
+        unchanged_ranges.append((cursor, len(draft), length))
     except (AttributeError, KeyError, TypeError, ValueError) as exc:
         raise ReviewError(ADJUDICATION_ERROR) from exc
     final = "".join(pieces)
     if trace is not None:
         trace.append((draft, final, edits))
-    return final, splice_findings(final, joins)
+    retained_artifacts = []
+    for left, right, destination in unchanged_ranges:
+        for low, high in artifacts:
+            start, end = max(left, low), min(right, high)
+            if start < end:
+                retained_artifacts.append((destination + start - left, destination + end - left))
+    return final, splice_findings(final, joins, retained_artifacts=retained_artifacts)
 
 
 def _missing_lines(lines, final, *, excluded=(), occupied=()):
