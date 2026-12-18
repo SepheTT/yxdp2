@@ -307,6 +307,171 @@ class CheckedTextTest(unittest.TestCase):
             self.seal(approval, page, png)
         self.assertEqual(caught.exception.findings[0]["text"], "□")
 
+    def set_page_proof(self, page, entries, adjudications=()):
+        evidence = page["checked_text"]
+        content = json.dumps(entries, ensure_ascii=False)
+        evidence["page_proof"] = {"path": "proof.json", "content": content, "sha256": sha256_uri(content),
+                                  "image_sha256": page["render"]["image_sha256"]}
+        evidence["page_adjudications"] = list(adjudications)
+
+    def test_page_proof_cleans_splice_before_partition_sealing_and_replay(self):
+        png, approval, ir = approval_fixture()
+        del approval["pages"][1:]
+        page = approval["pages"][0]
+        page["checked_text"]["adjudications"][0]["text"] = "μg□"
+        self.set_page_proof(page, [{"type": "wrong", "where": "剂量", "image_text": "2μg"}], [{
+            "span": [3, 4], "before": "□", "text": "", "proof_entry": 0,
+            "basis": [{"bbox": page["coverage"][0]["bbox"]}], "reviewer": "裁定人"}])
+        final = "2μg\n邻段一\n邻段二"
+        self.assertEqual(checked.reconstruct_checked_text(page)[2], final)
+        v2.partition_checked_page(ir, page)
+        v2.freeze_checked_slice(ir, page)
+        verified = whole.validate_checked_draft(page, png)
+        self.assertEqual(verified["final_text"], final)
+        self.seal(approval, page, png)
+        task = review.review_task(approval["identity"], 2, page["image_layout"])
+        whole.check_sealed_approval(task, page, approval)
+        approval["confirmation_hash"] = service.confirmation_hash(approval)
+        service._check_approval(approval)
+        self.assertEqual(service._derive_ir(ir, approval)["blocks"][0]["text"], "2μg")
+
+        # The replay checks proof bytes and spans even for a sealed draft.
+        for alter in (lambda e: e["page_proof"].update(content="[]"),
+                      lambda e: e["page_adjudications"][0].update(before="伪")):
+            with self.subTest(alter=alter):
+                changed = copy.deepcopy(approval)
+                changed_page = changed["pages"][0]
+                alter(changed_page["checked_text"])
+                with self.assertRaisesRegex(review.ReviewError, "adjudication_invalid"):
+                    checked.reconstruct_checked_text(changed_page)
+                with self.assertRaisesRegex(review.ReviewError, "proof_changed"):
+                    whole.check_sealed_approval(task, changed_page, changed)
+                with patch.object(checked, "verify_destinations", return_value=verified):
+                    self.seal(changed, changed_page, png)
+                with self.assertRaisesRegex(review.ReviewError, "proof_changed") as replay:
+                    whole.check_sealed_approval(task, changed_page, changed)
+                self.assertEqual(replay.exception.__cause__.code, checked.ADJUDICATION_ERROR)
+
+    def test_page_proof_cannot_hide_residual_splices_away_from_its_joins(self):
+        png, approval, ir = approval_fixture()
+        page = approval["pages"][0]
+        evidence = page["checked_text"]
+        literal = "甲乙丙丁戊己庚辛壬癸子丑寅卯辰巳午未申酉戌亥"
+        ir["blocks"][0]["text"] = literal + "2mg"
+        evidence["rapidocr"]["lines"][0]["text"] = literal + "2mL"
+        self.refresh_fixture_evidence(page, ir, literal + "2 mL\n邻段一\n邻段二")
+        evidence["adjudications"][0]["text"] = "μg□" + literal
+        old, new, lines = checked._page_readings(page)
+        draft, findings = checked.assemble_checked_text(
+            old, new, evidence["differences"], {row["id"]: row for row in evidence["adjudications"]}, None)
+        self.assertIn("□", [row["text"] for row in findings])
+        start = draft.index(literal, draft.index("□"))
+        # Editing an unrelated character, or replacing a larger span while
+        # retaining the artifact, must not drop the original splice check.
+        for span, replacement in (([start + 15, start + 16], "改"),
+                                  ([0, start + 16], "改"), ([0, 1], literal)):
+            with self.subTest(span=span):
+                before = draft[slice(*span)]
+                self.set_page_proof(page, [{"type": "wrong", "where": "正文", "image_text": "改"}], [{
+                    "span": span, "before": before, "text": before[:-1] + replacement, "proof_entry": 0,
+                    "basis": [{"bbox": page["coverage"][0]["bbox"]}], "reviewer": "裁定人"}])
+                self.assertEqual(checked.apply_page_proof(page, draft, lines)[1], [])
+                with self.assertRaises(checked.SpliceReviewError) as caught:
+                    v2.partition_checked_page(ir, page)
+                self.assertIn("□", [row["text"] for row in caught.exception.findings])
+                with self.assertRaises(checked.SpliceReviewError):
+                    self.seal(approval, page, png)
+
+    def test_page_proof_local_expansion_cannot_hide_a_previously_found_artifact(self):
+        literal = "甲乙丙丁戊己庚辛壬癸子丑寅卯辰巳午未申酉戌亥"
+        expansion = "一二三四五六七八九十百千万"
+        for remove_artifact in (False, True):
+            with self.subTest(remove_artifact=remove_artifact):
+                png, approval, ir = approval_fixture()
+                del approval["pages"][1:]
+                page = approval["pages"][0]
+                evidence = page["checked_text"]
+                evidence["adjudications"][0]["text"] = "μg□" + literal
+                old, new, lines = checked._page_readings(page)
+                draft, boundaries = checked._assemble_checked_text(
+                    old, new, evidence["differences"], {row["id"]: row for row in evidence["adjudications"]}, None)
+                self.assertEqual(boundaries, [1, 26, 27])
+                self.assertEqual([(row["offset"], row["text"]) for row in checked.splice_findings(draft, boundaries)],
+                                 [(3, "□")])
+                replacement = draft[:3] + expansion + draft[4 if remove_artifact else 3:19]
+                final = replacement + draft[19:]
+                self.set_page_proof(page, [{"type": "wrong", "where": "正文", "image_text": replacement}], [{
+                    "span": [0, 19], "before": draft[:19], "text": replacement, "proof_entry": 0,
+                    "basis": [{"bbox": page["coverage"][0]["bbox"]}], "reviewer": "裁定人"}])
+
+                if remove_artifact:
+                    self.assertEqual(checked.reconstruct_checked_text(page)[2], final)
+                    v2.partition_checked_page(ir, page)
+                    v2.freeze_checked_slice(ir, page)
+                    self.seal(approval, page, png)
+                    task = review.review_task(approval["identity"], 2, page["image_layout"])
+                    whole.check_sealed_approval(task, page, approval)
+                    self.assertEqual(checked.verify_destinations(page)["final_text"], final)
+                    continue
+
+                with self.assertRaises(checked.SpliceReviewError) as caught:
+                    checked.reconstruct_checked_text(page)
+                self.assertEqual([(row["offset"], row["text"]) for row in caught.exception.findings], [(16, "□")])
+                with self.assertRaises(checked.SpliceReviewError):
+                    v2.partition_checked_page(ir, page)
+
+                # Create the same self-consistent, unsafe seal the previous
+                # gate accepted, including the real destination and slot hashes.
+                splice_findings = checked.splice_findings
+                with patch.object(checked, "splice_findings",
+                                  side_effect=lambda text, boundaries, **_: splice_findings(text, boundaries)):
+                    v2.partition_checked_page(ir, page)
+                    v2.freeze_checked_slice(ir, page)
+                    self.seal(approval, page, png)
+                    task = review.review_task(approval["identity"], 2, page["image_layout"])
+                    whole.check_sealed_approval(task, page, approval)
+                with self.assertRaises(checked.SpliceReviewError):
+                    self.seal(approval, page, png)
+                with self.assertRaisesRegex(review.ReviewError, "proof_changed") as replay:
+                    whole.check_sealed_approval(task, page, approval)
+                self.assertIsInstance(replay.exception.__cause__, checked.SpliceReviewError)
+
+    def test_page_proof_rechecks_only_the_surviving_artifact_range(self):
+        _, approval, _ = approval_fixture()
+        page = approval["pages"][0]
+        _, _, lines = checked._page_readings(page)
+        draft = "2μg，，，" + "甲乙丙丁戊己庚辛壬癸子丑寅卯辰巳午未申酉戌亥" * 3 + "□"
+        expansion = "一二三四五六七八九十百千万"
+        for punctuation in ("，，", "，", ""):
+            with self.subTest(punctuation=punctuation):
+                after = draft[:3] + expansion + punctuation + draft[6:19]
+                self.set_page_proof(page, [{"type": "wrong", "where": "正文", "image_text": after}], [{
+                    "span": [0, 19], "before": draft[:19], "text": after, "proof_entry": 0,
+                    "basis": [{"bbox": page["coverage"][0]["bbox"]}], "reviewer": "裁定人"}])
+                final, findings = checked.apply_page_proof(page, draft, lines, boundaries=[1])
+                self.assertEqual(final, after + draft[19:])
+                self.assertEqual([(row["offset"], row["text"]) for row in findings],
+                                 [(16, punctuation)] if len(punctuation) > 1 else [])
+
+    def test_line_only_proof_is_consumed_and_line_disposition_is_still_verified(self):
+        png, approval, _ = approval_fixture()
+        page = approval["pages"][0]
+        evidence = page["checked_text"]
+        self.set_page_proof(page, [{"type": "wrong", "where": "剂量", "image_text": "2μg"}])
+        with self.assertRaisesRegex(review.ReviewError, "adjudication_invalid"):
+            checked.reconstruct_checked_text(page)
+        row = evidence["line_adjudications"][0]
+        row["proof_entry"] = 0
+        self.seal(approval, page, png)
+        task = review.review_task(approval["identity"], 2, page["image_layout"])
+        whole.check_sealed_approval(task, page, approval)
+        for key, invalid in (("proof_entry", 1), ("reason", "")):
+            with self.subTest(key=key):
+                edited = copy.deepcopy(page)
+                edited["checked_text"]["line_adjudications"][0][key] = invalid
+                with self.assertRaisesRegex(review.ReviewError, "adjudication_invalid"):
+                    checked.reconstruct_checked_text(edited)
+
     def test_ocr_can_vote_for_either_text_without_geometric_ink_regions(self):
         _, approval, _ = approval_fixture()
         page = approval["pages"][0]
@@ -441,6 +606,8 @@ class CheckedTextTest(unittest.TestCase):
                 "text": "原图补行\n", "basis": omissions[-1]["rapidocr_lines"]}
         with self.assertRaisesRegex(review.ReviewError, "ocr_line_undisposed"):
             checked.verify_destinations(page)
+        self.set_page_proof(page, [{"type": "missing", "where": "页首", "image_text": "原图补行"}])
+        note["proof_entry"] = 0
         evidence["line_adjudications"].append(note)
         with self.assertRaisesRegex(review.ReviewError, "destination_changed"):
             checked.verify_destinations(page)
