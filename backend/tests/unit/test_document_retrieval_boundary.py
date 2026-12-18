@@ -186,6 +186,10 @@ _ALLOWED_DIRECT_SQL = {
     ("app/services/document_source_reading_service.py", "read_bound_parent_siblings", "kb_chunks"),
     # Exact doc/parse-run/projection-bound row count before verifying a large projection.
     ("app/services/document_table_result_service.py", "read_table_group", "kb_chunks"),
+    # Signed cell-edit activation readback compares the complete exact projection
+    # against its pinned artifacts; no ranking or user-query path.
+    ("app/services/document_table_cell_readback.py", "read_pair", "kb_chunks"),
+    ("app/services/document_table_cell_readback.py", "read_pair", "retrieval_chunks"),
     ("app/core/database_pg.py", "<module>", "kb_chunks"),
     ("app/kb_worker.py", "_execute_sync", "kb_chunks"),
     ("app/retrieval/linearrag/passage_retrieval.py", "retrieve_passages", "kb_chunks"),
