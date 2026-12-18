@@ -227,6 +227,78 @@ class TableCellTextTests(unittest.TestCase):
         with self.assertRaisesRegex(DocumentStructureRepairError,'target_table_changed'):
             local.derive(stale,proof,digest(proof))
 
+    def test_ascii_space_anchor_equivalence_preserves_literal_evidence(self):
+        ir = fixture()
+        overrides = {'table1-4-2': '6  6', 'table1-1-1': 'Cate gory'}
+        page, png = candidate_page(ir, {'table1-4-1'}, overrides)
+        snapshot = cell_text.freeze_candidates(None, baseline(), self.batch, [page], ir, png)
+        frozen_page, _, candidate = next(cell_text.members(snapshot['pages']))
+        original = page['tables'][0]['cells'][0]
+        self.assertEqual(frozen_page['qwen'], page['qwen'])
+        self.assertEqual(candidate['ownership'], original['ownership'])
+        self.assertEqual(candidate['qwen_reading_ref'], original['qwen_reading_ref'])
+        self.assertEqual(candidate['crop_sha256'], original['crop_sha256'])
+        self.assertEqual(candidate['old_text'], 'Quantity m3')
+        changed = deepcopy(page)
+        changed['tables'][0]['cells'][0]['ownership']['row_anchors'][0]['old_text'] = '6 6'
+        with self.assertRaisesRegex(DocumentStructureRepairError, 'ownership_anchor_changed'):
+            cell_text.freeze_candidates(None, baseline(), self.batch, [changed], ir, png)
+
+    def test_ascii_space_anchor_rejects_new_axis_and_table_ambiguity(self):
+        for label, overrides in (
+            ('row', {'table1-4-2': '6 6', 'table1-2-2': '66'}),
+            ('column', {'table1-1-1': 'Cate gory', 'table1-1-4': 'Category'}),
+            ('new alias of exact anchor', {'table1-2-2': '6 6'}),
+            ('page table', {'table1-4-2': '6 6', 'table2-4-2': '66', 'table2-1-1': 'Cate gory'}),
+        ):
+            with self.subTest(label=label), self.assertRaisesRegex(DocumentStructureRepairError, 'reading_table_ambiguous'):
+                ir = fixture(two_tables=True)
+                page, png = candidate_page(ir, {'table1-4-1'}, overrides)
+                cell_text.freeze_candidates(None, baseline(), self.batch, [page], ir, png)
+
+    def test_anchor_equivalence_rejects_non_ascii_space_and_other_characters(self):
+        for reading in ('6\u30006', '\u300066', '6\t6', '6,6', '6.6'):
+            with self.subTest(reading=reading), self.assertRaisesRegex(DocumentStructureRepairError, 'reading_table_ambiguous'):
+                ir = fixture()
+                page, png = candidate_page(ir, {'table1-4-1'}, {'table1-4-2': reading})
+                cell_text.freeze_candidates(None, baseline(), self.batch, [page], ir, png)
+
+    def test_anchor_equivalence_cannot_rebind_same_text_cell_or_wrong_table(self):
+        for wrong_table in (False, True):
+            with self.subTest(wrong_table=wrong_table):
+                ir = fixture(two_tables=True)
+                overrides = {'table1-4-2': '6 6', 'table2-4-1': 'Quantity m²'}
+                page, png = candidate_page(ir, {'table1-4-1'}, overrides)
+                candidate = page['tables'][0]['cells'][0]
+                if wrong_table:
+                    candidate['qwen_reading_ref']['table_index'] = 2
+                    error = 'reading_table_ambiguous'
+                else:
+                    # Same old literal in R2C1, but R4C1's crop cannot bind to it.
+                    candidate['cell_id'] = 'table1-2-1'
+                    error = 'target_cell_changed'
+                with self.assertRaisesRegex(DocumentStructureRepairError, error):
+                    cell_text.freeze_candidates(None, baseline(), self.batch, [page], ir, png)
+
+    def test_ascii_space_anchor_rule_does_not_relax_target_literal(self):
+        overrides = {'table1-4-2': '6 6', 'table1-4-1': 'Quantitym²'}
+        ir = fixture()
+        page, png = candidate_page(ir, {'table1-4-1'}, overrides)
+        page['tables'][0]['cells'][0]['qwen_reading_ref']['text'] = 'Quantity m²'
+        with self.assertRaisesRegex(DocumentStructureRepairError, 'reading_reference_changed'):
+            cell_text.freeze_candidates(None, baseline(), self.batch, [page], ir, png)
+        proof, png = self.proof(ir, {'table1-4-1'}, qwen_overrides=overrides)
+        with self.assertRaisesRegex(DocumentStructureRepairError, 'adjudication_not_approved'):
+            cell_text.validate_portable(proof, png=png, sealed=False)
+        edit = proof['edit']
+        candidate = next(cell_text.members(edit['pages']))[2]
+        candidate['adjudication']['original_text'] = candidate['new_text']
+        resolution = edit['final_resolution']
+        resolution['decisions'][0]['history'][0]['original_text'] = candidate['new_text']
+        edit['final_resolution_sha256'] = digest(resolution)
+        with self.assertRaisesRegex(DocumentStructureRepairError, 'adjudication_not_approved'):
+            cell_text.validate_portable(proof, png=png, sealed=False)
+
     def test_exchange_adjudications_and_mutations(self):
         ir=fixture(); proof,png=self.proof(ir,{'table1-2-2','table1-2-3'}); cell_text.seal_preview(None,proof,png)
         for label, change in (

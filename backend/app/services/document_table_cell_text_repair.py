@@ -315,6 +315,36 @@ def _readings(page):
         reject('readings_changed')
 
 
+def _anchors_match(model_table, anchors, *, row_offset=0, column_offset=0, compact=True):
+    for anchor in anchors:
+        row = anchor['row_index'] - 1 + row_offset
+        column = anchor['column_index'] - 1 + column_offset
+        if row < 0 or row >= len(model_table) or column < 0 or column >= len(model_table[row]):
+            return False
+        reading, old = model_table[row][column], anchor['old_text']
+        if compact:
+            reading, old = reading.replace(' ', ''), old.replace(' ', '')
+        else:
+            reading, old = reading.strip(' '), old.strip(' ')
+        if reading != old:
+            return False
+    return True
+
+
+def _ambiguous_anchor_axis(model_table, anchors, position, count, axis):
+    # Existing literal repetition is resolved by the frozen grid and positions.
+    # A new equivalence must not introduce an alternative row or column mapping.
+    literal = _anchors_match(model_table, anchors, compact=False)
+    for alternative in range(1, count + 1):
+        if alternative == position:
+            continue
+        offset = {axis + '_offset': alternative - position}
+        if (_anchors_match(model_table, anchors, **offset)
+                and (not literal or not _anchors_match(model_table, anchors, compact=False, **offset))):
+            return True
+    return False
+
+
 def _validate_refs(page, cell, tables, lines):
     q, r = cell['qwen_reading_ref'], cell['rapidocr_reading_ref']
     render_hash = page['render']['image_sha256']
@@ -327,15 +357,15 @@ def _validate_refs(page, cell, tables, lines):
             reject('reading_reference_changed')
         # A model table index is bound through unchanged row/column witnesses,
         # including repeated-string candidates. Do not infer mapping from the new text.
-        anchors = cell['ownership']['row_anchors'] + cell['ownership']['column_anchors']
-        def matches(model_table):
-            try:
-                return all(model_table[a['row_index'] - 1][a['column_index'] - 1].strip() == a['old_text'].strip()
-                           for a in anchors)
-            except IndexError:
-                return False
-        matching = [index for index, model_table in enumerate(tables, 1) if matches(model_table)]
+        row_anchors = cell['ownership']['row_anchors']
+        column_anchors = cell['ownership']['column_anchors']
+        anchors = row_anchors + column_anchors
+        matching = [index for index, model_table in enumerate(tables, 1) if _anchors_match(model_table, anchors)]
         if matching != [q['table_index']]:
+            reject('reading_table_ambiguous')
+        model_table = tables[q['table_index'] - 1]
+        if (_ambiguous_anchor_axis(model_table, row_anchors, q['row_index'], len(model_table), 'row')
+                or _ambiguous_anchor_axis(model_table, column_anchors, q['column_index'], max(map(len, model_table)), 'column')):
             reject('reading_table_ambiguous')
         indices = r['line_indices']
         if (indices != sorted(set(indices)) or r['lines'] != [lines[i - 1] for i in indices]
