@@ -281,6 +281,27 @@ def _record_ref(conn, run_id, claim, *, model_delivery=None):
         return None, 'receipt_shape_invalid'
 
 
+_UUID_CANDIDATE = re.compile(r'(?<![0-9A-Fa-f-])[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-'
+                             r'[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}(?![0-9A-Fa-f-])')
+
+
+def _unwrapped_record_claim(claim):
+    """Return the claim with its receipt ID when a wrapper holds exactly one.
+
+    Receipts are lower-case uuid4 strings. Candidates are counted without
+    regard to case, and the single one must already be canonical: nothing is
+    repaired, and wrapper numbers (pages, lines) are never used. The returned
+    claim still passes every receipt and delivery check.
+    """
+    ref = claim.get('source_ref') if isinstance(claim, dict) else None
+    if not isinstance(ref, str) or ref.startswith('sup_') or _UUID_CANDIDATE.fullmatch(ref):
+        return None
+    found = _UUID_CANDIDATE.findall(ref)
+    if len(found) != 1 or found[0] != found[0].lower():
+        return None
+    return {**claim, 'source_ref': found[0]}
+
+
 def _visible_record_claims(conn, run_id, claim, delivery):
     """An omitted range means the delivered windows, never the wider receipt.
 
@@ -1456,15 +1477,22 @@ def validate_report(conn, run_id, raw, registry=None, *, medication_deliveries=(
             if 'record_refs' not in draft['facts'][index]:
                 draft = {**draft, 'facts': list(draft['facts'])}
                 draft['facts'][index] = fact
+        unwrapped_count = 0
         for index, fact in enumerate(draft['facts']):
             if index in invalid_facts:
                 continue
             path = f'facts[{index}]'
             refs, errors = [], []
             calculation = getattr(model_delivery, 'computations', {}).get(fact['fact_id'])
-            claims = [visible for claim in fact['record_refs']
-                      for visible in _visible_record_claims(conn, run_id, claim, model_delivery)]
-            for claim in claims:
+            claims, unwrapped = [], {}
+            for position, claim in enumerate(fact['record_refs']):
+                bare = (_unwrapped_record_claim(claim)
+                        if getattr(model_delivery, 'skill_defined_scope', False) else None)
+                if bare:
+                    unwrapped[position] = True
+                claims += [(visible, position) for visible in
+                           _visible_record_claims(conn, run_id, bare or claim, model_delivery)]
+            for claim, position in claims:
                 from app.services.material_blocks.supplements import resolve_ref
                 if isinstance(claim, dict) and str(claim.get('source_ref', '')).startswith('sup_'):
                     ref, reason = resolve_ref(conn,run_id,claim,'patient_data',model_delivery)
@@ -1475,8 +1503,12 @@ def validate_report(conn, run_id, raw, registry=None, *, medication_deliveries=(
                     ref, reason = None, 'ref_not_delivered_to_model'
                 if reason:
                     errors.append(reason)
+                    if position in unwrapped:
+                        unwrapped[position] = False
+                        claim = fact['record_refs'][position]  # audit keeps the model's string
                     reject(path, reason, claim.get('source_ref') if isinstance(claim, dict) else None)
                 else: refs.append(ref)
+            unwrapped_count += sum(unwrapped.values())
             ref_error_count = len(errors)
             source_types = {r.get('channel') == 'supplemental_patient_data' for r in refs}
             if len(source_types) > 1: errors.append('supplement_role_mixed_fact')
@@ -1505,6 +1537,9 @@ def validate_report(conn, run_id, raw, registry=None, *, medication_deliveries=(
             if calculation and not errors:
                 report['facts'][-1].update(assertion=calculation['text'],
                     source_type='platform_calculation', calculation=deepcopy(calculation))
+        if unwrapped_count:
+            audit['warnings'].append('source_ref_unwrapped')
+            audit['source_ref_unwrapped_count'] = unwrapped_count
         verified = {f['fact_id'] for f in report['facts'] if f['record_evidence_status'] == 'verified'}
         matcher, names = _drug_matcher(report['facts'])
         for index, issue in enumerate(draft['issues']):

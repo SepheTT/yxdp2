@@ -640,6 +640,7 @@ SILENT_WARNINGS = {'tool_call_protocol_recovered', 'tool_loop_cumulative_input_c
                    # The host repaired these before checking; there is nothing for the reader to do.
                    'encounter_ref_filled_by_host', 'gaps_filled_by_host', 'wrapped_output_unwrapped',
                    'report_think_wrapper_removed', 'report_json_wrapper_removed', 'report_json_syntax_repaired',
+                   'source_ref_unwrapped',
                    # Dropped unknown report fields: audit only; content-bearing ones already add a gap.
                    'report_unknown_fields_dropped'}
 FILE_NOTICE = 'tool_runtime_file_operations_unavailable'
