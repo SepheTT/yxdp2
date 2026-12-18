@@ -1,5 +1,5 @@
 """Literal and membership readback for signed cell edits, using current schemas."""
-from app.core.database import loads_json
+from app.core.database import fetch_all, fetch_one, loads_json
 from app.services.document_distillation_scope import canonical_hash, sha256_uri
 from app.services.document_table_cell_text_repair import reject, validate_matrix
 
@@ -14,6 +14,10 @@ def _indexed(rows, keys):
 def validate_ir(expected, actual):
     if actual != expected:
         reject('ir_readback_changed')
+    validate_ir_literals(actual)
+
+
+def validate_ir_literals(actual):
     for table in actual.get('tables', []):
         cells = [c for c in actual['table_cells'] if c['table_id'] == table['table_id']]
         if table.get('matrix_status') == 'matrix_safe':
@@ -103,10 +107,12 @@ def validate_point_members(projection, points, *, write_token=None):
     expected = {chunk['chunk_id']: chunk for chunk in projection['chunks']}
     seen = set()
     for point in points:
+        if not isinstance(point, dict) or not isinstance(point.get('payload'), dict):
+            reject('vector_readback_changed')
         payload = point['payload']
         chunk_id = payload.get('chunk_id')
         chunk = expected.get(chunk_id)
-        if (chunk is None or chunk_id in seen or point['id'] != int(hashlib.sha1(chunk_id.encode()).hexdigest()[:15], 16)
+        if (chunk is None or chunk_id in seen or point.get('id') != int(hashlib.sha1(chunk_id.encode()).hexdigest()[:15], 16)
                 or payload.get('doc_id') != projection['source_document_id'] or payload.get('run_id') != projection['parse_run_id']
                 or payload.get('projection_id') != projection['projection_id'] or payload.get('source_scope') != 'kb'
                 or not isinstance(point.get('vector'), list) or not point['vector']
@@ -121,3 +127,77 @@ def validate_point_members(projection, points, *, write_token=None):
         seen.add(chunk_id)
     if seen != expected.keys():
         reject('vector_readback_changed')
+
+
+def read_pair(conn, doc_id, parse_run_id, projection_id, *, state, expected_projection=None):
+    """Read the persisted artifacts, exact PG membership and actual vectors for one pair."""
+    from app.retrieval.vector_qdrant import read_qdrant_projection_points
+    from app.services import document_page_text_repair_service as page
+    from app.services.document_ingest_contract import analyze_search_text
+
+    pair = {'parse_run_id': parse_run_id, 'projection_id': projection_id}
+    try:
+        record = page._projection_record(conn, doc_id, pair, status=state)
+        loaded = page._load_ir(conn, doc_id, parse_run_id)
+        ir = loaded['document_ir']
+        projection = page._load_projection(conn, record, ir)
+    except page.PageTextRepairError as exc:
+        reject(exc.code)
+    if expected_projection is not None and projection != expected_projection:
+        reject('projection_readback_changed')
+    if (record.get('chunk_count') != len(projection['chunks'])
+            or record.get('parent_count') != len(projection['semantic_parents'])):
+        reject('readback_members_changed')
+    # The artifact loader verifies the pinned IR hash and the signing guard
+    # checks the complete regenerated IR before this read.
+    validate_ir_literals(ir)
+    validate_structure_rows(
+        ir,
+        fetch_all(conn, 'SELECT * FROM document_tables WHERE parse_run_id=%s', (parse_run_id,)),
+        fetch_all(conn, 'SELECT * FROM document_table_cells WHERE parse_run_id=%s', (parse_run_id,)),
+    )
+    token = record.get('write_token')
+    if not token:
+        reject('readback_token_missing')
+    local = fetch_all(conn, 'SELECT * FROM kb_chunks WHERE projection_id=%s', (projection_id,))
+    pg = fetch_all(conn, 'SELECT * FROM retrieval_chunks WHERE projection_id=%s', (projection_id,))
+    validate_chunk_rows(projection, token, local, pg)
+    staged = state == 'verified'
+    active = state == 'active'
+    pg_state = 'staged' if staged else state
+    if (any(row.get('projection_status') != ('staged' if staged else 'verified') for row in local)
+            or any(row.get('is_searchable') is not active or row.get('lifecycle_status') != pg_state
+                   or row.get('retrieval_tier') != 'canonical' for row in pg)):
+        reject('readback_search_state_changed')
+    chunks = projection['chunks']
+    lexical = fetch_all(conn, """SELECT r.chunk_id, r.chunk_tsv=to_tsvector('simple', e.lexical_document) AS matches
+          FROM retrieval_chunks r JOIN unnest(%s::text[], %s::text[]) AS e(chunk_id, lexical_document)
+            ON r.chunk_id=e.chunk_id WHERE r.projection_id=%s""",
+        ([c['chunk_id'] for c in chunks], [analyze_search_text(c['search_text'][:12000]) for c in chunks], projection_id))
+    if (len(lexical) != len(chunks) or {r['chunk_id'] for r in lexical} != {c['chunk_id'] for c in chunks}
+            or any(r['matches'] is not True for r in lexical)):
+        reject('readback_tsvector_changed')
+    if active:
+        document = fetch_one(conn, """SELECT active_parse_run_id, active_retrieval_projection_id,
+                active_projection_hash, is_searchable FROM kb_documents WHERE doc_id=%s""", (doc_id,))
+        if (not document or document['active_parse_run_id'] != parse_run_id
+                or document['active_retrieval_projection_id'] != projection_id
+                or document['active_projection_hash'] != projection['projection_hash']
+                or document['is_searchable'] is not True):
+            reject('readback_active_pair_changed')
+    try:
+        points = read_qdrant_projection_points(projection_id, expected_count=len(chunks))
+    except (RuntimeError, KeyError, TypeError, ValueError, OSError):
+        reject('vector_readback_unavailable')
+    validate_point_members(projection, points, write_token=token)
+    return {**pair, 'ir_hash': ir['ir_hash'], 'projection_hash': projection['projection_hash'],
+            'raw_artifact_hash': loaded['raw_artifact_hash'],
+            'write_token': token, 'chunk_count': len(chunks), 'table_count': len(ir['tables']),
+            'cell_count': len(ir['table_cells'])}
+
+
+def verify_retained_pair(conn, doc_id, receipt, *, state):
+    actual = read_pair(conn, doc_id, receipt['parse_run_id'], receipt['projection_id'], state=state)
+    if actual != receipt:
+        reject('readback_pair_changed')
+    return actual

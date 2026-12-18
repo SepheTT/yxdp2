@@ -1611,3 +1611,40 @@ def scroll_qdrant_chunk_identities_by_run(
         if next_offset is None:
             break
     return identities
+
+
+def read_qdrant_projection_points(projection_id: str, *, expected_count: int) -> list[dict[str, Any]] | None:
+    """Read actual vectors and payloads, including foreign tokens in this projection."""
+    settings = get_settings()
+    if settings.vector_backend != "qdrant" or not settings.qdrant_url:
+        return None
+    endpoint = f"{settings.qdrant_url.rstrip('/')}/collections/{settings.qdrant_collection}"
+    code, data = _qdrant_request("GET", endpoint, None)
+    if code != 200:
+        raise RuntimeError("Qdrant collection readback unavailable")
+    size = data["result"]["config"]["params"]["vectors"]["size"]
+    if type(size) is not int or size <= 0:
+        raise RuntimeError("Qdrant vector schema unavailable")
+    query = {"filter": {"must": [{"key": "projection_id", "match": {"value": projection_id}}]},
+             "limit": 128, "with_payload": True, "with_vector": True}
+    points = []
+    offsets = set()
+    while True:
+        code, data = _qdrant_request("POST", endpoint + "/points/scroll", query)
+        if code != 200:
+            raise RuntimeError("Qdrant projection readback unavailable")
+        result = data["result"]
+        batch = result["points"]
+        if not isinstance(batch, list) or any(not isinstance(p, dict) or not isinstance(p.get("vector"), list)
+                                              or len(p["vector"]) != size for p in batch):
+            raise RuntimeError("Qdrant vector schema mismatch")
+        points.extend(batch)
+        if len(points) > expected_count:
+            raise RuntimeError("Qdrant projection membership mismatch")
+        offset = result.get("next_page_offset")
+        if offset is None:
+            return points
+        if not batch or offset in offsets:
+            raise RuntimeError("Qdrant projection membership mismatch")
+        offsets.add(offset)
+        query["offset"] = offset

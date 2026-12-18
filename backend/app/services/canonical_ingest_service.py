@@ -1773,6 +1773,7 @@ def activate_projection_pair(
 
     repair_meta = None
     projection_rule_replay = {}
+    cell_text_readback = None
     if request_row.get("structure_repair_id"):
         repair_meta = fetch_one(
             conn,
@@ -1797,6 +1798,19 @@ def activate_projection_pair(
                         conn, _load_document(conn, doc_id), request_row, parse_run_id,
                         projection, repair_meta, payload,
                     )
+                    if local.cell_text.is_cell_edit(payload['edit']):
+                        from app.services.document_table_cell_readback import read_pair
+
+                        old = read_pair(conn, doc_id, current_parse, current_projection, state='active')
+                        new = read_pair(conn, doc_id, parse_run_id, projection_id,
+                                        state='verified', expected_projection=projection)
+                        if (old['projection_hash'] != payload['base']['base_projection_hash']
+                                or old['ir_hash'] != payload['base']['base_document_ir_hash']
+                                or old['raw_artifact_hash'] != payload['base']['raw_artifact_hash']
+                                or new['raw_artifact_hash'] != old['raw_artifact_hash']
+                                or new['write_token'] != write_token):
+                            local.cell_text.reject('readback_pair_changed')
+                        cell_text_readback = {'old': old, 'new': new}
                 except local.DocumentStructureRepairError as exc:
                     raise CanonicalIngestError(contract.STAGE_ACTIVATED, exc.code) from exc
 
@@ -1851,7 +1865,7 @@ def activate_projection_pair(
     )
     execute(
         conn,
-        """UPDATE kb_documents
+        f"""UPDATE kb_documents
               SET active_parse_run_id = %s,
                   active_retrieval_projection_id = %s,
                   latest_parse_run_id = %s,
@@ -1861,7 +1875,7 @@ def activate_projection_pair(
                   lifecycle_hash = NULL,
                   index_status = 'success', parse_status = 'success', is_searchable = TRUE,
                   availability_state = %s, ingest_warning_codes_json = %s,
-                  current_ingest_request_id = NULL, active_job_id = NULL,
+                  current_ingest_request_id = {'current_ingest_request_id' if cell_text_readback else 'NULL'}, active_job_id = NULL,
                   last_ingest_stage = %s, last_parse_error_text = NULL,
                   last_index_error_text = NULL,
                   graph_status = %s, graph_entity_count = COALESCE(%s, graph_entity_count),
@@ -1935,15 +1949,17 @@ def activate_projection_pair(
             "pg_searchable_count": int(pg_searchable),
             "document_knowledge_reconciliation": reconciliation,
             **({"projection_rule_replay": projection_rule_replay} if projection_rule_replay else {}),
+            **({"cell_text_pre_cutover_readback": cell_text_readback} if cell_text_readback else {}),
         },
     )
-    requests.finish_request_fenced(
-        conn,
-        request_id=request_id,
-        lease_owner_token=lease_owner_token,
-        lease_epoch=lease_epoch,
-        status=request_status,
-    )
+    if not cell_text_readback:
+        requests.finish_request_fenced(
+            conn,
+            request_id=request_id,
+            lease_owner_token=lease_owner_token,
+            lease_epoch=lease_epoch,
+            status=request_status,
+        )
     return {
         "availability_state": availability,
         "active_parse_run_id": parse_run_id,
@@ -1956,6 +1972,7 @@ def activate_projection_pair(
         ),
         "document_knowledge_reconciliation": reconciliation,
         "verification": verification,
+        **({"cell_text_readback": cell_text_readback} if cell_text_readback else {}),
     }
 
 
@@ -2431,6 +2448,119 @@ def rollback_active_projection_pair(
     }
 
 
+def _locked_active_pair(conn, doc_id):
+    row = fetch_one(conn, """SELECT active_parse_run_id, active_retrieval_projection_id
+        FROM kb_documents WHERE doc_id=%s FOR UPDATE""", (doc_id,)) or {}
+    return {'parse_run_id': row.get('active_parse_run_id'),
+            'projection_id': row.get('active_retrieval_projection_id')}
+
+
+def _cell_text_post_cutover(conn, *, doc_id, request_id, owner_token, lease_epoch):
+    """Finish a committed cell edit only after independent active/retained reads.
+
+    The pre-cutover receipt is committed with the pointer while the request is
+    still running. A reclaimed request can resume here without staging again.
+    """
+    from app.services.document_table_cell_readback import verify_retained_pair
+
+    fence = dict(request_id=request_id, lease_owner_token=owner_token, lease_epoch=lease_epoch)
+    row = requests.assert_lease(conn, **fence)
+    actual = _locked_active_pair(conn, doc_id)
+
+    def fail(code, observed, current, rollback_status):
+        failure = {'code': code, 'observed_pair': observed, 'actual_pair': current,
+                   'rollback_status': rollback_status}
+        requests.finish_request_fenced(conn, **fence, status=contract.REQUEST_FAILED,
+                                      failure_stage=contract.STAGE_ACTIVATED, failure_code=code,
+                                      failure_detail=dumps_json(failure))
+        conn.commit()
+        return {'status': 'failed', 'stage': contract.STAGE_ACTIVATED, **failure}
+
+    try:
+        receipt = requests.load_stage_receipts(row)[contract.STAGE_ACTIVATED]
+        inputs, outputs = receipt['inputs'], receipt['outputs']
+        contract.replay_stage_receipt(receipt, stage=contract.STAGE_ACTIVATED, request_id=request_id,
+                                      lease_epoch=receipt['lease_epoch'], inputs=inputs, outputs=outputs)
+        pre = outputs['cell_text_pre_cutover_readback']
+        old, new = pre['old'], pre['new']
+        old_pair = {key: old[key] for key in ('parse_run_id', 'projection_id')}
+        new_pair = {key: new[key] for key in ('parse_run_id', 'projection_id')}
+        if (old_pair != {'parse_run_id': row['expected_old_active_parse_run_id'],
+                         'projection_id': row['expected_old_active_retrieval_projection_id']}
+                or new_pair != {'parse_run_id': row['target_parse_run_id'], 'projection_id': row['target_projection_id']}):
+            raise ValueError('pair_changed')
+    except (KeyError, ValueError, TypeError):
+        return fail('local_table_cell_readback_pair_changed', actual, actual, 'skipped_invalid_pre_cutover_receipt')
+
+    def record(extra):
+        requests.record_stage(conn, **fence, stage=contract.STAGE_ACTIVATED,
+                              inputs=inputs, outputs={**outputs, **extra})
+
+    if outputs.get('cell_text_rollback_committed_pair') == old_pair:
+        prior = outputs['cell_text_cutover_failure']
+        if actual != old_pair:
+            return fail(prior['code'], prior['observed_pair'], actual, 'rolled_back_then_advanced')
+        try:
+            verify_retained_pair(conn, doc_id, old, state='active')
+        except Exception as exc:
+            conn.rollback()
+            actual = _locked_active_pair(conn, doc_id)
+            return fail(prior['code'], prior['observed_pair'], actual,
+                        'rollback_or_readback_failed:' + getattr(exc, 'code', type(exc).__name__))
+        return fail(prior['code'], prior['observed_pair'], actual, 'restored_and_verified')
+
+    try:
+        if actual != new_pair:
+            raise CanonicalIngestError(contract.STAGE_ACTIVATED, 'active_pointer_changed')
+        verify_retained_pair(conn, doc_id, new, state='active')
+        verify_retained_pair(conn, doc_id, old, state='superseded')
+        record({'cell_text_post_cutover_readback': pre})
+        requests.finish_request_fenced(conn, **fence, status=contract.REQUEST_SUCCESS)
+        conn.commit()
+        return {'status': 'success', 'parse_run_id': new_pair['parse_run_id'],
+                'projection_id': new_pair['projection_id'], 'chunk_count': new['chunk_count'],
+                'availability_state': outputs['availability_state'], 'cell_text_readback': pre}
+    except requests.LeaseLost:
+        raise
+    except Exception as exc:
+        code = getattr(exc, 'code', 'local_table_cell_post_cutover_readback_failed')
+        failed_pair = actual
+        conn.rollback()
+
+    # Re-lock after releasing the failed read transaction. Never roll back a
+    # third party's publication, even if it happened during the failed read.
+    actual = _locked_active_pair(conn, doc_id)
+    rollback_status = 'skipped_active_pair_changed'
+    if actual == new_pair:
+        try:
+            requests.assert_lease(conn, **fence)
+            verify_retained_pair(conn, doc_id, old, state='superseded')
+            rollback_active_projection_pair(
+                conn, doc_id=doc_id, target_parse_run_id=old_pair['parse_run_id'],
+                target_projection_id=old_pair['projection_id'],
+                expected_current_active_parse_run_id=new_pair['parse_run_id'],
+                expected_current_active_projection_id=new_pair['projection_id'],
+            )
+            verify_retained_pair(conn, doc_id, old, state='active')
+            record({'cell_text_cutover_failure': {'code': code, 'observed_pair': failed_pair},
+                    'cell_text_rollback_committed_pair': old_pair})
+            conn.commit()
+            actual = _locked_active_pair(conn, doc_id)
+            if actual != old_pair:
+                rollback_status = 'rolled_back_then_advanced'
+            else:
+                verify_retained_pair(conn, doc_id, old, state='active')
+                rollback_status = 'restored_and_verified'
+        except requests.LeaseLost:
+            raise
+        except Exception as exc:
+            conn.rollback()
+            actual = _locked_active_pair(conn, doc_id)
+            rollback_status = 'rollback_or_readback_failed:' + getattr(exc, 'code', type(exc).__name__)
+
+    return fail(code, failed_pair, actual, rollback_status)
+
+
 # ── Failure bookkeeping (D8) ─────────────────────────────────────────
 
 
@@ -2669,6 +2799,14 @@ def run_canonical_ingest(conn: Any, *, request_id: str, cancel_event: Any = None
     ).start()
 
     try:
+        # A cell edit may have committed its pointer just before a worker
+        # disconnected. The receipt identifies the exact pending cutover.
+        activated = requests.load_stage_receipts(claimed).get(contract.STAGE_ACTIVATED) or {}
+        if (activated.get('outputs') or {}).get('cell_text_pre_cutover_readback'):
+            stage = contract.STAGE_ACTIVATED
+            return {'request_id': request_id, **_cell_text_post_cutover(
+                conn, doc_id=doc_id, request_id=request_id, owner_token=owner_token, lease_epoch=lease_epoch,
+            )}
         document = _load_document(conn, doc_id)
         execute(
             conn,
@@ -3332,6 +3470,12 @@ def _run_v3_projection_flow(
                 (document["source_file_id"],),
             )
         conn.commit()
+        post = {}
+        if activation.get('cell_text_readback'):
+            post = _cell_text_post_cutover(conn, doc_id=doc_id, request_id=request_id,
+                                           owner_token=owner_token, lease_epoch=lease_epoch)
+            if post['status'] != 'success':
+                return {'request_id': request_id, **post}
         return {
             "request_id": request_id,
             "status": "success",
@@ -3348,6 +3492,7 @@ def _run_v3_projection_flow(
             "reused_parse_run": reused_parse_run,
             "annotation_outcome": layer["annotation_outcome"],
             "projection_outcome": layer["projection_outcome"],
+            **post,
         }
     except (CanonicalIngestError, requests.LeaseLost, EmptyProjectionError):
         raise
