@@ -11,6 +11,7 @@ from pydantic import BaseModel, ConfigDict, Field, TypeAdapter, ValidationError
 from app.core.database import dumps_json, execute, fetch_all, fetch_one, loads_json, utc_now_iso
 from app.services import document_ingest_contract as ingest
 from app.services import document_page_repair_structure as structure
+from app.services import document_table_cell_text_repair as cell_text
 from app.services import document_page_text_repair_service as page_repair
 from app.services.document_distillation_scope import canonical_hash, sha256_uri
 from app.services.document_failed_table_repair_service import verify_source_file
@@ -100,7 +101,7 @@ class AddTable(StrictModel):
 
 
 class LocalTableDraft(StrictModel):
-    edit: Annotated[AddNote | AddTable, Field(discriminator="operation")]
+    edit: Annotated[AddNote | AddTable | cell_text.CorrectCellText, Field(discriminator="operation")]
 
 
 class LocalTableConfirmation(LocalTableDraft):
@@ -114,14 +115,15 @@ def _reject(code, status=409):
 
 def normalize(draft):
     try:
-        edit = LocalTableDraft.model_validate({"edit": draft}).model_dump()["edit"]
+        edit = (cell_text.normalize(draft) if cell_text.is_cell_edit(draft) else
+                LocalTableDraft.model_validate({"edit": draft}).model_dump()["edit"])
     except ValidationError:
         _reject("invalid_edit", 422)
     if "cells" in edit:
         edit["cells"].sort(key=lambda c: (c["row_index"], c["column_index"]))
     if edit["operation"] == "attach_note":
         edit["note"]["cells"].sort(key=lambda c: (c["row_index"], c["column_index"]))
-    else:
+    elif edit["operation"] == "add_table":
         edit["notes"].sort(key=lambda note: (note["bbox"][1], note["bbox"][0]))
     if len(dumps_json(edit).encode("utf-8", "surrogatepass")) > MAX_PAYLOAD_BYTES:
         _reject("payload_too_large", 422)
@@ -336,6 +338,8 @@ def _add_table(ir, edit, proof, consumed, repair_hash):
 
 def derive(ir, payload, repair_hash):
     edit = payload["edit"]
+    if cell_text.is_cell_edit(edit):
+        return cell_text.derive(ir, payload, repair_hash)
     _box(edit["crop"])
     proof = {"kind": VERSION, "crop_hash": payload["crop_hash"], "page_no": edit["page_no"],
              "crop": edit["crop"], "source_file_sha256": payload["base"]["source_file_sha256"]}
@@ -436,6 +440,15 @@ def _render(document, edit, page_count):
 
     try:
         path = page_repair._source_path(document)
+        if cell_text.is_cell_edit(edit):
+            page = edit["pages"][0]
+            with page_repair._open_pdf(path, document["file_sha256"]) as pdf:
+                if len(pdf) != page_count:
+                    _reject("physical_page_count_changed")
+                render, png = page_repair._render_page(pdf, page["page_no"], document["file_sha256"], dpi=cell_text.RENDER_DPI)
+            if render != page["render"]:
+                _reject("source_crop_changed")
+            return png, cell_text.crop_manifest(edit["pages"])
         verify_source_file(path, document["file_sha256"])
         with fitz.open(path) as pdf:
             if len(pdf) != page_count:
@@ -449,6 +462,8 @@ def _render(document, edit, page_count):
 
 
 def _resolve_draft_hashes(edit, ir):
+    if cell_text.is_cell_edit(edit):
+        return
     table_ref = edit if edit["operation"] == "attach_note" else edit["split"]
     if table_ref and table_ref["table_hash"] is None:
         table = next((t for t in ir["tables"] if t["table_id"] == table_ref["table_id"]), None)
@@ -468,15 +483,24 @@ def _resolve_draft_hashes(edit, ir):
 def preview(conn, file_id, draft, actor):
     edit = normalize(draft.edit.model_dump())
     document = _review_document(conn, file_id, actor)
-    base, loaded, _, _ = _baseline(conn, document, edit["page_no"])
+    base, loaded, _, projection = _baseline(conn, document, cell_text.page_number(edit))
     ir = loaded["document_ir"]
     _resolve_draft_hashes(edit, ir)
     image, crop_hash = _render(document, edit, len(ir["page_coverage"]["pages"]))
     payload = {"schema_version": VERSION, "base": base, "crop_hash": crop_hash, "edit": edit}
+    if cell_text.is_cell_edit(edit):
+        _check_cell_table_visibility(projection, edit)
+        cell_text.validate_targets(ir, edit['pages'])
+        cell_text.seal_preview(conn, payload, image)
+        if len(dumps_json(payload).encode("utf-8")) > MAX_PAYLOAD_BYTES:
+            _reject("payload_too_large", 422)
     confirmation_hash = canonical_hash(payload)
     _, target, consumed = derive(ir, payload, confirmation_hash)
     if pair(_document(conn, doc_id=document["doc_id"])) != pair(document):
         _reject("active_pair_changed")
+    if cell_text.is_cell_edit(edit):
+        return {**payload, "confirmation_hash": confirmation_hash, "png_base64": b64encode(image).decode("ascii"),
+                "table_ids": sorted(target), "bbox_space": "page_image_normalized_1000", "absorbed_blocks": []}
     previous_table = next((t for t in ir["tables"] if t["table_id"] == target), None)
     existing = None
     if previous_table is not None:
@@ -511,7 +535,10 @@ def _record_bindings(payload):
 
 
 def _receipt(payload, actor, created):
-    return [{"kind": VERSION, "crop_hash": payload["crop_hash"], "confirmed_by": actor, "confirmed_at": created}]
+    receipt = {"kind": VERSION, "crop_hash": payload["crop_hash"], "confirmed_by": actor, "confirmed_at": created}
+    if cell_text.is_cell_edit(payload["edit"]):
+        receipt.update({key: payload["edit"][key] for key in ("evidence_version", "proof_sha256")})
+    return [receipt]
 
 
 def validate_record(repair, payload):
@@ -534,6 +561,10 @@ def validate_record(repair, payload):
             TypeAdapter(Hash).validate_python(value)
         if not all(isinstance(value, str) and value for value in base.values()):
             _reject("confirmation_receipt_changed")
+        if cell_text.is_cell_edit(payload["edit"]):
+            if len(dumps_json(payload).encode("utf-8")) > MAX_PAYLOAD_BYTES:
+                _reject("payload_too_large", 422)
+            cell_text.validate_portable(payload)
     except (KeyError, TypeError, ValidationError):
         _reject("confirmation_receipt_changed")
 
@@ -583,14 +614,24 @@ def confirm(conn, file_id, body, actor):
                 or repair["source_file_sha256"] != document["file_sha256"]):
             _reject("confirmation_receipt_changed")
         if attempt := _attempt(conn, repair, payload, document):
+            if cell_text.is_cell_edit(edit) and attempt["status"] not in {
+                "already_active", "already_rolled_back", "replaced",
+            }:
+                cell_text.check_current(conn, payload)
             return attempt
 
-    base, loaded, _, _ = _baseline(conn, document, edit["page_no"])
+    base, loaded, _, projection = _baseline(conn, document, cell_text.page_number(edit))
     if base != body.base:
         _reject("base_changed")
     ir = loaded["document_ir"]
-    _, crop_hash = _render(document, edit, len(ir["page_coverage"]["pages"]))
+    image, crop_hash = _render(document, edit, len(ir["page_coverage"]["pages"]))
     payload = {"schema_version": VERSION, "base": base, "crop_hash": crop_hash, "edit": edit}
+    if cell_text.is_cell_edit(edit):
+        _check_cell_table_visibility(projection, edit)
+        cell_text.validate_portable(payload, png=image)
+        cell_text.check_current(conn, payload)
+        if len(dumps_json(payload).encode("utf-8")) > MAX_PAYLOAD_BYTES:
+            _reject("payload_too_large", 422)
     if body.confirmation_hash != canonical_hash(payload):
         _reject("confirmation_changed")
     derive(ir, payload, body.confirmation_hash)
@@ -626,10 +667,14 @@ def prepare(conn, doc_id, repair, payload):
     validate_record(repair, payload)
     document = _document(conn, doc_id=doc_id)
     edit = payload["edit"]
-    base, loaded, record, projection = _baseline(conn, document, edit["page_no"])
+    base, loaded, record, projection = _baseline(conn, document, cell_text.page_number(edit))
     if base != payload["base"]:
         _reject("base_changed")
-    _, digest = _render(document, edit, len(loaded["document_ir"]["page_coverage"]["pages"]))
+    png, digest = _render(document, edit, len(loaded["document_ir"]["page_coverage"]["pages"]))
+    if cell_text.is_cell_edit(edit):
+        _check_cell_table_visibility(projection, edit)
+        cell_text.validate_portable(payload, png=png)
+        cell_text.check_current(conn, payload)
     if digest != payload["crop_hash"]:
         _reject("source_crop_changed")
     return loaded, record, projection
@@ -646,8 +691,10 @@ def _ledger(conn, parse_run_id):
         _reject("source_coverage_readback_changed")
 
 
-def _coverage_key(unit):
+def _coverage_key(unit, *, cell_edit=False):
     ref = {k: v for k, v in unit["source_ref"].items() if k != "parse_run_id"}
+    if cell_edit and unit['unit_type'] in ('table_row', 'table_cell'):
+        ref.pop('row_id', None)
     return canonical_hash([unit["unit_type"], ref])
 
 
@@ -657,21 +704,66 @@ def carry_coverage(conn, base_ir, repaired_ir, ledger, payload):
     actual = _ledger(conn, base_ir["parse_run_id"])
     if actual["coverage_state_hash"] != payload["base"]["coverage_state_hash"]:
         _reject("source_coverage_changed")
-    prior = {_coverage_key(unit): unit for unit in actual["units"]}
+    cell_edit = cell_text.is_cell_edit(payload['edit'])
+    prior = {_coverage_key(unit, cell_edit=cell_edit): unit for unit in actual["units"]}
     # Retain decisions for unchanged source units, including existing notes
     # and cells outside a marker correction.
     new_text = {c["cell_id"]: c.get("text") for c in repaired_ir["table_cells"]}
     edited_cells = {c["cell_id"] for c in base_ir["table_cells"] if c.get("text") != new_text.get(c["cell_id"])}
+    changed_contexts = set()
+    affected_tables = set()
+    if cell_edit:
+        from app.services.document_retrieval_projection_service import build_table_row_context
+
+        old_cells = {c['cell_id']: c for c in base_ir['table_cells']}
+        new_cells = {c['cell_id']: c for c in repaired_ir['table_cells']}
+        edited_cells.update(cell_id for cell_id, cell in old_cells.items()
+                            if cell.get('header_path_json') != new_cells[cell_id].get('header_path_json'))
+        affected_tables = {old_cells[cell_id]['table_id'] for cell_id in edited_cells}
+        for table_id in affected_tables:
+            old_table = next(t for t in base_ir['tables'] if t['table_id'] == table_id)
+            new_table = next(t for t in repaired_ir['tables'] if t['table_id'] == table_id)
+            old_rows = [r for r in base_ir['table_rows'] if r['table_id'] == table_id]
+            new_rows = [r for r in repaired_ir['table_rows'] if r['table_id'] == table_id]
+            for old_row, new_row in zip(old_rows, new_rows):
+                if (build_table_row_context(old_table, old_row, old_rows, old_cells)['rendered_text'] !=
+                        build_table_row_context(new_table, new_row, new_rows, new_cells)['rendered_text']):
+                    changed_contexts.add((table_id, old_row['row_index']))
     for unit in ledger["units"]:
-        original = prior.get(_coverage_key(unit))
-        if original and not edited_cells.intersection(unit["source_ref"].get("cell_ids") or []):
+        ref = unit['source_ref']
+        original = prior.get(_coverage_key(unit, cell_edit=cell_edit))
+        changed = (edited_cells.intersection(ref.get('cell_ids') or [])
+                   or (unit['unit_type'] == 'table' and ref.get('table_id') in affected_tables)
+                   or (unit['unit_type'] == 'table_row' and (ref.get('table_id'), ref.get('row_index')) in changed_contexts))
+        if original and not changed:
             unit.update({key: original[key] for key in MUTABLE_COVERAGE_FIELDS})
     return finalize_coverage_ledger(ledger)
+
+
+def _check_cell_table_visibility(projection, edit):
+    targets = {table["table_id"] for table in edit["pages"][0]["tables"]}
+    delivered = {chunk["source_ref"].get("table_id") for chunk in projection["chunks"]
+                 if chunk["source_ref"].get("unit_kind") == "table_row"}
+    if not targets <= delivered:
+        _reject("target_table_not_searchable")
 
 
 def update_safety(safety, repaired_ir, target, page):
     from app.services.document_table_page_safety_service import allow_confirmed_table
 
+    if isinstance(target, set):
+        # An in-place edit may refresh existing receipts, but cannot admit a new table.
+        existing = {row["table_id"] for row in (safety or {}).get("confirmed_tables", [])}
+        if safety and page in safety.get("excluded_page_numbers", []) and not target <= existing:
+            _reject("target_table_not_searchable")
+        order = [row['table_id'] for row in (safety or {}).get('confirmed_tables', [])]
+        for table_id in sorted(target & existing):
+            safety = allow_confirmed_table(safety, repaired_ir, table_id)
+        if order and target & existing:
+            safety['confirmed_tables'].sort(key=lambda row: order.index(row['table_id']))
+            safety.pop('receipt_hash')
+            safety['receipt_hash'] = canonical_hash(safety)
+        return safety
     if safety and page in safety.get("excluded_page_numbers", []):
         return allow_confirmed_table(safety, repaired_ir, target)
     if safety and any(row.get("table_id") == target for row in safety.get("confirmed_tables", [])):
@@ -694,7 +786,7 @@ def _table_evidence(ir, projection, target, edit):
     for chunk in projection["chunks"]:
         ref = chunk["source_ref"]
         if ref.get("table_id") == target:
-            if chunk["page_no"] != edit["page_no"] or ref.get("page_no") != edit["page_no"]:
+            if chunk["page_no"] != cell_text.page_number(edit) or ref.get("page_no") != cell_text.page_number(edit):
                 _reject("table_evidence_wrong_page")
             kind = ref["unit_kind"]
             key = ref.get("row_id") if kind == "table_row" else ref.get(kind.removeprefix("table_") + "_index")
@@ -792,15 +884,19 @@ def verify_evidence(base_ir, baseline_projection, candidate, projection, payload
     expected = rebuild_document_ir_derived_fields(derived)
     if candidate != expected:
         _reject("repaired_ir_changed")
-    page = payload["edit"]["page_no"]
+    page = cell_text.page_number(payload["edit"])
     old_ocr, old_table = page_repair._excluded_pages(baseline_projection)
     new_ocr, new_table = page_repair._excluded_pages(projection)
     if page in new_ocr or old_ocr != new_ocr or old_table - {page} != new_table - {page} or new_table - old_table:
         _reject("projection_page_exclusions_changed")
 
+    targets = target if isinstance(target, set) else {target}
+    if cell_text.is_cell_edit(payload["edit"]) and old_table != new_table:
+        _reject("projection_page_exclusions_changed")
+
     def unaffected(chunk):
         ref = chunk["source_ref"]
-        return ref.get("table_id") != target and ref.get("block_id") not in consumed
+        return ref.get("table_id") not in targets and ref.get("block_id") not in consumed
 
     def fingerprint(chunk):
         return (page_repair._unaffected_evidence_fingerprint(chunk), chunk.get("search_text"),
@@ -810,7 +906,8 @@ def verify_evidence(base_ir, baseline_projection, candidate, projection, payload
             or [fingerprint(c) for c in baseline_projection["chunks"] if unaffected(c)] !=
                [fingerprint(c) for c in projection["chunks"] if unaffected(c)]):
         _reject("unaffected_evidence_changed")
-    _table_evidence(candidate, projection, target, payload["edit"])
+    for table_id in sorted(targets):
+        _table_evidence(candidate, projection, table_id, payload["edit"])
     return target
 
 
@@ -862,7 +959,7 @@ def guard_activation(conn, document, request, parse_run_id, projection, repair, 
             or request["target_projection_id"] != projection["projection_id"]):
         _reject("request_scope_changed")
     loaded, record, old_projection = prepare(conn, base["doc_id"], repair, payload)
-    page = payload["edit"]["page_no"]
+    page = cell_text.page_number(payload["edit"])
     try:
         new = page_repair._load_ir(conn, base["doc_id"], parse_run_id)
         page_repair._verify_active_indices(conn, record, old_projection)

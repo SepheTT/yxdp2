@@ -537,6 +537,12 @@ class CanonicalV3StagingTests(unittest.TestCase):
         ), patch("app.core.config.get_settings", return_value=settings):
             canonical._verify_three_way_v3(object(), **params, require_active_evidence=True)
             self.assertIn(", evidence_text, projection_status", fetch_local.call_args.args[1])
+            with patch.dict(pg[0], {"is_searchable": False}):
+                canonical._verify_three_way_v3(object(), **params, require_verified_local=True)
+            with patch.dict(local[0], {"projection_status": "staged"}):
+                with self.assertRaises(canonical.CanonicalIngestError) as caught:
+                    canonical._verify_three_way_v3(object(), **params, require_verified_local=True)
+                self.assertEqual(caught.exception.code, "rollback_target_unavailable")
             for row, field, invalid in (
                 (local[0], "evidence_text", "Different text with the same stored hash"),
                 (local[0], "projection_status", "staged"),

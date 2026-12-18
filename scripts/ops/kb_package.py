@@ -478,6 +478,22 @@ def supplement_rollback_scopes(conn, doc_id, active_scope):
     return retained
 
 
+def member_rollback_scopes(conn, doc_id, active_scope):
+    """Select signed rollback dependencies even before the first ledger event."""
+    retained = supplement_rollback_scopes(conn, doc_id, active_scope)
+    runs = {r['parse_run_id']: r for r in conn.execute(
+        'SELECT * FROM document_parse_runs WHERE source_document_id=%s', (doc_id,))}
+    repairs = {r['repair_id']: r for r in conn.execute(
+        'SELECT * FROM document_structure_repairs WHERE source_document_id=%s', (doc_id,))}
+    projections = {r['projection_id']: r for r in conn.execute(
+        'SELECT * FROM document_retrieval_projections WHERE source_document_id=%s', (doc_id,))}
+    required = required_cell_repair_scopes([active_scope, *retained], runs, repairs, projections)
+    keys = ('doc_id', 'parse_run_id', 'projection_id')
+    required.update(tuple(scope[key] for key in keys) for scope in retained)
+    required.discard(tuple(active_scope[key] for key in keys))
+    return [dict(zip(keys, pair)) for pair in sorted(required)]
+
+
 def index_contract(collection):
     from app.retrieval.vector_qdrant import QDRANT_KEYWORD_FILTER_FIELDS
     from app.services.canonical_ingest_service import _embedding_identity_from_settings
@@ -1074,7 +1090,7 @@ def export_package(package: Path, doc_ids=None, source_commit_file=None, acl="ke
         manifest['scopes'] = [{'doc_id': d['doc_id'], 'parse_run_id': d['active_parse_run_id'], 'projection_id': d['active_retrieval_projection_id']} for d in docs]
         retained = []
         if v2_member:
-            retained = supplement_rollback_scopes(conn, docs[0]['doc_id'], manifest['scopes'][0])
+            retained = member_rollback_scopes(conn, docs[0]['doc_id'], manifest['scopes'][0])
             manifest['retained_scopes'] = retained
             manifest['source_baseline'] = document_baseline(conn, docs[0]['doc_id'])
         queries = select_queries(conn, docs, retained)
@@ -1258,6 +1274,8 @@ def export_package(package: Path, doc_ids=None, source_commit_file=None, acl="ke
             check_projection_contract(package, manifest)
     manifest['source_roots'] = source_roots
     required_artifact_members(package,manifest)
+    if v2_member:
+        validate_local_table_dependencies(package, manifest)
     manifest['complete'] = True
     manifest['elapsed_seconds'] = round(time.monotonic()-started,3)
     dump(package / 'manifest.json', manifest)
@@ -1365,6 +1383,11 @@ def load_table_rows(package, table, manifest):
                 quality = decode_json_object(quality, reason)
             require_shape(quality, dict, reason)
             optional_shape(quality, {'hits': [{'page': int}], 'outcome': str}, reason)
+        if table == 'document_structure_repairs' and manifest['format'] != MEMBER_FORMAT:
+            payload = decode_json_object(row.get('repair_payload_json'), reason)
+            edit = payload.get('edit')
+            if isinstance(edit, dict) and edit.get('operation') == 'correct_cell_text':
+                raise Stop('local_table_cell_text_member_format_required')
         if manifest['format'] == MEMBER_FORMAT:
             if table == 'document_structure_repairs':
                 validate_repair_payloads(row)
@@ -1504,6 +1527,122 @@ def load_package_manifest(path, *, version=None):
     return m
 
 
+def required_cell_repair_scopes(scopes, runs, repairs, projections):
+    """Derive rollback ancestors from signed versions, independently of retained declarations."""
+    from app.services.document_page_text_repair_service import confirmation_hash
+
+    required = set()
+    for scope in scopes:
+        doc, parse, _ = (scope[key] for key in ('doc_id', 'parse_run_id', 'projection_id'))
+        chain, seen = [], set()
+        while parse:
+            if parse in seen or parse not in runs:
+                raise Stop('local_table_cell_repair_ancestry_invalid')
+            seen.add(parse)
+            run = runs[parse]
+            if run.get('source_document_id') != doc:
+                raise Stop('local_table_cell_repair_ancestry_invalid')
+            repair_id = run.get('structure_repair_id')
+            if not repair_id:
+                break
+            repair = repairs.get(repair_id)
+            if not repair or repair.get('source_document_id') != doc:
+                raise Stop('local_table_cell_repair_ancestry_invalid')
+            payload = decode_json_object(repair['repair_payload_json'], 'member_structure_repair_payload_invalid')
+            chain.append((parse, repair, payload))
+            parse = repair.get('base_parse_run_id')
+        cell_runs = {parse for parse, repair, payload in chain if repair.get('repair_kind') == 'table'
+                     and payload.get('schema_version') == 'local-table-repair/v1'
+                     and (payload.get('edit') or {}).get('operation') == 'correct_cell_text'}
+        if not cell_runs:
+            continue
+        for parse, repair, payload in chain:
+            if parse in cell_runs:
+                base = payload['base']
+                base_run, projection_id = base['base_parse_run_id'], base['base_projection_id']
+                expected_hash, ir_hash = base['base_projection_hash'], base['base_document_ir_hash']
+                file_id, source_sha = base['file_id'], base['source_file_sha256']
+            elif repair.get('repair_kind') == 'page_text' and repair.get('base_parse_run_id') in cell_runs:
+                identity = payload['identity']
+                base_run, projection_id = identity['parse_run_id'], identity['projection_id']
+                expected_hash, ir_hash = payload.get('base_projection_hash'), identity['ir_hash']
+                file_id, source_sha = identity['file_id'], identity['source_sha256']
+                if (identity['doc_id'] != doc or confirmation_hash(payload) != payload.get('confirmation_hash')
+                        or repair.get('repair_hash') != payload.get('confirmation_hash')):
+                    raise Stop('local_table_cell_repair_ancestry_invalid')
+            else:
+                continue
+            run, projection = runs.get(base_run, {}), projections.get(projection_id, {})
+            if (not expected_hash or repair.get('base_parse_run_id') != base_run
+                    or repair.get('source_file_id') != file_id or repair.get('source_file_sha256') != source_sha
+                    or repair.get('base_document_ir_hash') != ir_hash
+                    or run.get('source_document_id') != doc or run.get('source_file_id') != file_id
+                    or run.get('source_file_sha256') != source_sha or run.get('document_ir_hash') != ir_hash
+                    or run.get('parse_status') != 'success' or projection.get('source_document_id') != doc
+                    or projection.get('parse_run_id') != base_run or projection.get('projection_hash') != expected_hash
+                    or projection.get('status') not in ('active', 'verified', 'superseded')
+                    or (not projection.get('activated_at') and projection.get('status') != 'active')):
+                raise Stop('local_table_cell_repair_ancestry_invalid')
+            required.add((doc, base_run, projection_id))
+    return required
+
+
+def cell_scope_state(projection_row, *, active):
+    """Published package roles must never contain an unactivated staging pair."""
+    statuses = ('active',) if active else ('superseded', 'verified')
+    if (projection_row.get('status') not in statuses or not projection_row.get('activated_at')
+            or not projection_row.get('write_token')):
+        raise Stop('local_table_cell_rollback_projection_state_invalid')
+    return 'active' if active else 'superseded'
+
+
+def validate_cell_rollback_members(package, manifest, runs, repairs, projections, declared):
+    from app.services.document_structure_repair_service import DocumentStructureRepairError
+    from app.services.document_table_cell_readback import validate_chunk_rows, validate_point_members, validate_structure_rows
+    from app.services.document_ir_repository_service import DOCUMENT_IR_FILE
+
+    scopes = manifest['scopes'] + manifest.get('retained_scopes', [])
+    triples = {(row['doc_id'], row['parse_run_id'], row['projection_id']) for row in scopes}
+    active_triples = {(row['doc_id'], row['parse_run_id'], row['projection_id']) for row in manifest['scopes']}
+    if len(triples) != len(scopes):
+        raise Stop('local_table_cell_rollback_scope_duplicate')
+    if not required_cell_repair_scopes(scopes, runs, repairs, projections) <= triples:
+        raise Stop('local_table_cell_rollback_scope_missing')
+    local_rows = list(load_table_rows(package, 'kb_chunks', manifest))
+    retrieval_rows = list(load_table_rows(package, 'retrieval_chunks', manifest))
+    tables = list(load_table_rows(package, 'document_tables', manifest))
+    cells = list(load_table_rows(package, 'document_table_cells', manifest))
+    points = list(load_package_points(package))
+    for doc, parse, projection_id in triples:
+        projection_row = projections.get(projection_id, {})
+        run = runs.get(parse, {})
+        state = cell_scope_state(projection_row, active=(doc, parse, projection_id) in active_triples)
+        if projection_row.get('artifact_path') not in declared or not run:
+            raise Stop('local_table_cell_rollback_artifact_missing')
+        path = load_ir_artifact_paths(run['artifact_paths_json'])['files'].get(DOCUMENT_IR_FILE)
+        if path not in declared:
+            raise Stop('local_table_cell_rollback_artifact_missing')
+        projection = load_projection_blob(declared[projection_row['artifact_path']])
+        ir = load_document_ir_blob(declared[path])
+        if (projection['projection_id'] != projection_id or projection['source_document_id'] != doc
+                or projection['parse_run_id'] != parse or projection['document_ir_hash'] != ir['ir_hash']
+                or ir['ir_hash'] != run['document_ir_hash']
+                or projection['projection_hash'] != projection_row['projection_hash']):
+            raise Stop('local_table_cell_rollback_artifact_missing')
+        try:
+            validate_structure_rows(ir, [r for r in tables if r['parse_run_id'] == parse],
+                                    [r for r in cells if r['parse_run_id'] == parse])
+            validate_chunk_rows(projection, projection_row['write_token'],
+                                [r for r in local_rows if (r['doc_id'], r['parse_run_id'], r['projection_id']) == (doc, parse, projection_id)],
+                                [r for r in retrieval_rows if (r['doc_id'], r['run_id'], r['projection_id']) == (doc, parse, projection_id)],
+                                state=state)
+            validate_point_members(projection, [p for p in points if (p['payload'].get('doc_id'), p['payload'].get('run_id'),
+                                                                       p['payload'].get('projection_id')) == (doc, parse, projection_id)],
+                                   write_token=projection_row['write_token'])
+        except DocumentStructureRepairError as exc:
+            raise Stop(exc.code) from None
+
+
 def validate_local_table_dependencies(package, manifest):
     from app.services.document_ir_repository_service import DOCUMENT_IR_FILE
     from app.services.document_distillation_scope import canonical_hash
@@ -1513,12 +1652,14 @@ def validate_local_table_dependencies(package, manifest):
     runs = {r['parse_run_id']: r for r in load_table_rows(package, 'document_parse_runs', manifest)}
     if any(run.get('structure_repair_id') and run['structure_repair_id'] not in repairs for run in runs.values()):
         raise Stop('structure_repair_dependency_missing')
-    local_bases = []
+    local_bases, cell_repairs = [], []
     for repair in repairs.values():
         payload = decode_json_object(repair['repair_payload_json'], 'member_structure_repair_payload_invalid')
         if repair.get('repair_kind') == 'table' and payload.get('schema_version') == 'local-table-repair/v1':
             validate_repair_payloads(repair)
             local_bases.append(payload['base'])
+            if (payload.get('edit') or {}).get('operation') == 'correct_cell_text':
+                cell_repairs.append((repair, payload))
     if not local_bases:
         return
     projections = {r['projection_id']: r for r in load_table_rows(package, 'document_retrieval_projections', manifest)}
@@ -1552,6 +1693,41 @@ def validate_local_table_dependencies(package, manifest):
                          if p['parse_run_id'] == base['base_parse_run_id']), key=lambda p: p['page_no']) if expected else []
         if not expected or expected != stored:
             raise Stop('local_table_base_page_receipt_changed')
+    if cell_repairs:
+        validate_cell_rollback_members(package, manifest, runs, repairs, projections, declared)
+        from app.services import document_table_cell_text_repair as cell_text
+        from app.services import document_page_text_repair_service as page_text
+        from app.services.document_distillation_ir_service import rebuild_document_ir_derived_fields
+        from app.services.document_structure_repair_service import DocumentStructureRepairError
+
+        for repair, payload in cell_repairs:
+            base = payload['base']
+            original = manifest.get('original_source_path')
+            if original not in declared:
+                raise Stop('local_table_cell_original_missing')
+            path = load_ir_artifact_paths(runs[base['base_parse_run_id']]['artifact_paths_json'])['files'][DOCUMENT_IR_FILE]
+            ir = load_document_ir_blob(declared[path])
+            targets = [run for run in runs.values() if run.get('structure_repair_id') == repair['repair_id']
+                       and run.get('parse_status') == 'success']
+            if not targets:
+                raise Stop('local_table_cell_target_missing')
+            try:
+                with page_text._open_pdf(declared[original], base['source_file_sha256']) as pdf:
+                    render, png = page_text._render_page(pdf, cell_text.page_number(payload['edit']), base['source_file_sha256'], dpi=cell_text.RENDER_DPI)
+                if render != payload['edit']['pages'][0]['render']:
+                    raise Stop('local_table_cell_source_render_changed')
+                cell_text.validate_portable(payload, png=png)
+                derived, _, _ = cell_text.derive(ir, payload, repair['repair_hash'])
+                for target in targets:
+                    target_path = load_ir_artifact_paths(target['artifact_paths_json'])['files'].get(DOCUMENT_IR_FILE)
+                    if target_path not in declared:
+                        raise Stop('local_table_cell_target_missing')
+                    actual = load_document_ir_blob(declared[target_path])
+                    derived['parse_run_id'] = target['parse_run_id']
+                    if rebuild_document_ir_derived_fields(derived) != actual:
+                        raise Stop('local_table_cell_target_ir_changed')
+            except (DocumentStructureRepairError, page_text.PageTextRepairError) as exc:
+                raise Stop(exc.code) from None
 
 
 def validate_package(package, manifest=None):
@@ -1873,6 +2049,42 @@ def verify_artifacts(conn, manifest, *, active=False):
             raise Stop('projection_artifact_count_mismatch')
 
 
+def has_cell_repairs(package, manifest):
+    for repair in load_table_rows(package, 'document_structure_repairs', manifest):
+        payload = decode_json_object(repair['repair_payload_json'], 'member_structure_repair_payload_invalid')
+        if (repair['repair_kind'] == 'table' and payload.get('schema_version') == 'local-table-repair/v1'
+                and (payload.get('edit') or {}).get('operation') == 'correct_cell_text'):
+            return True
+    return False
+
+
+def verify_cell_package_states(conn, package, manifest):
+    """Read the actual published rows after the final pointer switch."""
+    from app.services.document_structure_repair_service import DocumentStructureRepairError
+    from app.services.document_table_cell_readback import validate_chunk_rows
+
+    if not has_cell_repairs(package, manifest):
+        return
+    for scope in manifest['scopes'] + manifest['retained_scopes']:
+        doc, parse, projection_id = (scope[key] for key in ('doc_id', 'parse_run_id', 'projection_id'))
+        row = conn.execute('SELECT * FROM document_retrieval_projections WHERE projection_id=%s AND source_document_id=%s AND parse_run_id=%s',
+                           (projection_id, doc, parse)).fetchone() or {}
+        state = cell_scope_state(row, active=scope in manifest['scopes'])
+        if state == 'active':
+            document = conn.execute('SELECT active_parse_run_id,active_retrieval_projection_id,active_projection_hash,is_searchable FROM kb_documents WHERE doc_id=%s', (doc,)).fetchone()
+            if (not document or document['active_parse_run_id'] != parse
+                    or document['active_retrieval_projection_id'] != projection_id
+                    or document['active_projection_hash'] != row['projection_hash'] or document['is_searchable'] is not True):
+                raise Stop('local_table_cell_readback_active_pair_changed')
+        projection = load_projection_blob(Path(row['artifact_path']))
+        local = conn.execute('SELECT * FROM kb_chunks WHERE projection_id=%s', (projection_id,)).fetchall()
+        pg = conn.execute('SELECT * FROM retrieval_chunks WHERE projection_id=%s', (projection_id,)).fetchall()
+        try:
+            validate_chunk_rows(projection, row['write_token'], local, pg, state=state)
+        except DocumentStructureRepairError as exc:
+            raise Stop(exc.code) from None
+
+
 def switch_package_pair(conn, destination, expected, *, source_document=None, prepared=None):
     from app.services.canonical_ingest_service import rollback_active_projection_pair
 
@@ -2089,6 +2301,7 @@ def _import_package_body(package, receipt_path, *, intent=None):
             conn.execute('UPDATE kb_documents t SET active_parse_run_id=s.active_parse_run_id,latest_parse_run_id=s.latest_parse_run_id,active_retrieval_projection_id=s.active_retrieval_projection_id,active_projection_hash=s.active_projection_hash FROM kbpkg_new_kb_documents s WHERE t.doc_id=s.doc_id')
             record_written_rows(conn, m, receipt_path, receipt)
         if intent:
+            verify_cell_package_states(conn, package, m)
             receipt['transaction_id'] = conn.execute('SELECT pg_current_xact_id()::text AS id').fetchone()['id']
         receipt['db_ready']=True
         dump(receipt_path,receipt)
@@ -2485,6 +2698,8 @@ def check_member(member, doc_id, entry, duplicate, name_conflict, *, allow_updat
             check_repair_ledgers(conn, member, manifest, doc_id)
         if verify and action == 'already_active':
             verify_artifacts(conn, manifest, active=True)
+        if action == 'already_active':
+            verify_cell_package_states(conn, member, manifest)
     if verify and action != 'already_active':
         raise Stop('packaged_projection_not_active')
     if action == 'already_active':

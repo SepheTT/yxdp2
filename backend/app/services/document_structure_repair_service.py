@@ -1077,7 +1077,7 @@ def build_repaired_ir_bundle(
         table_page_safety = allow_confirmed_table(table_page_safety, repaired_ir, table["table_id"])
     coverage_ledger = build_source_coverage_ledger(repaired_ir)
     if local_table:
-        table_page_safety = local.update_safety(table_page_safety, repaired_ir, local_target, payload["edit"]["page_no"])
+        table_page_safety = local.update_safety(table_page_safety, repaired_ir, local_target, local.cell_text.page_number(payload["edit"]))
         coverage_ledger = local.carry_coverage(conn, base_ir, repaired_ir, coverage_ledger, payload)
     structural_packet, structure_map = scope_engine.build_structure_artifacts(
         ir_engine.build_scope_source_packet(repaired_ir)
