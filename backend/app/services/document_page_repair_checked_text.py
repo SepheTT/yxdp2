@@ -392,7 +392,15 @@ def splice_findings(text, boundaries):
     return list(findings.values())
 
 
-def assemble_checked_text(old, new, differences, decisions, style, *, trace=None):
+def _transfer_boundaries(boundaries, opcodes, old_length, new_length):
+    offsets = [c + min(offset - a, d - c) for _, a, b, c, d in opcodes
+               for offset in boundaries if a <= offset < b]
+    if old_length in boundaries:
+        offsets.append(new_length)
+    return offsets
+
+
+def _assemble_checked_text(old, new, differences, decisions, style, *, trace=None):
     edits = [] if trace is not None else None
     raw, boundaries = _apply_differences(old, new, differences, decisions, edits=edits)
     if trace is not None:
@@ -401,15 +409,15 @@ def assemble_checked_text(old, new, differences, decisions, style, *, trace=None
     if final != raw:
         # Transfer joins through the declared display convention. The draft is
         # still built solely from source ranges and explicit decisions.
-        offsets = []
         formatting = SequenceMatcher(None, raw, final, autojunk=False).get_opcodes()
         if trace is not None:
             trace.append((raw, final, [(a, b, c, d, None, []) for tag, a, b, c, d in formatting if tag != "equal"]))
-        for _, a, b, c, d in formatting:
-            offsets.extend(c + min(offset - a, d - c) for offset in boundaries if a <= offset < b)
-        if len(raw) in boundaries:
-            offsets.append(len(final))
-        boundaries = offsets
+        boundaries = _transfer_boundaries(boundaries, formatting, len(raw), len(final))
+    return final, boundaries
+
+
+def assemble_checked_text(old, new, differences, decisions, style, *, trace=None):
+    final, boundaries = _assemble_checked_text(old, new, differences, decisions, style, trace=trace)
     return final, splice_findings(final, boundaries)
 
 
@@ -446,7 +454,7 @@ def _proof_entry(entries, row):
     return entries[index]
 
 
-def apply_page_proof(page, draft, lines, *, trace=None):
+def apply_page_proof(page, draft, lines, *, trace=None, boundaries=()):
     """Replay image-backed character ranges against the assembled page draft."""
     evidence = page["checked_text"]
     try:
@@ -464,6 +472,7 @@ def apply_page_proof(page, draft, lines, *, trace=None):
         for row in evidence["line_adjudications"]:
             if "proof_entry" in row:
                 _proof_entry(entries, row)
+                used.add(row["proof_entry"])
         pieces, joins, edits = [], [], []
         cursor = length = 0
         for row in rows:
@@ -478,15 +487,24 @@ def apply_page_proof(page, draft, lines, *, trace=None):
             used.add(row["proof_entry"])
             unchanged = draft[cursor:start]
             pieces.extend((unchanged, after))
+            joins.extend(length + offset - cursor for offset in boundaries if cursor <= offset < start)
             length += len(unchanged)
+            inside = [offset - start for offset in boundaries if start <= offset < end]
             if before != after:
                 joins.extend((length, length + len(after)))
                 edits.append((start, end, length, length + len(after), row, []))
+                # A proof edit may leave an earlier splice inside its range.
+                # Check that join in the revised literal as well as both new edges.
+                if inside:
+                    opcodes = SequenceMatcher(None, before, after, autojunk=False).get_opcodes()
+                    inside = _transfer_boundaries(inside, opcodes, len(before), len(after))
+            joins.extend(length + offset for offset in inside)
             length += len(after)
             cursor = end
         if len(used) != len(entries):
             raise ValueError
         pieces.append(draft[cursor:])
+        joins.extend(length + offset - cursor for offset in boundaries if cursor <= offset)
     except (AttributeError, KeyError, TypeError, ValueError) as exc:
         raise ReviewError(ADJUDICATION_ERROR) from exc
     final = "".join(pieces)
@@ -650,9 +668,8 @@ def reconstruct_checked_text(page, *, trace=None):
         decision = decisions[row["id"]]
         if decision.get("choice") == "unclear" and decision["text"] != row["old_ir"]:
             raise ReviewError(ADJUDICATION_ERROR)
-    final, findings = assemble_checked_text(old, new, differences, decisions, evidence.get("text_format"), trace=trace)
-    _require_clean_splices(findings)
-    final, findings = apply_page_proof(page, final, lines, trace=trace)
+    final, boundaries = _assemble_checked_text(old, new, differences, decisions, evidence.get("text_format"), trace=trace)
+    final, findings = apply_page_proof(page, final, lines, trace=trace, boundaries=boundaries)
     _require_clean_splices(findings)
     final = _verify_line_dispositions(evidence["line_adjudications"], lines, final, trace=trace)
     return differences, omissions, final
