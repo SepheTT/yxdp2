@@ -40,10 +40,11 @@ const { CitationOpen } = require("./CitationOpen") as typeof import("./CitationO
 const { CitationReviewNotice } = require("./CitationReviewNotice") as typeof import("./CitationReviewNotice");
 type BBox = [number, number, number, number];
 const cases: {sample:string; page:number; bbox:BBox; suggest:boolean}[] = [
-  {sample:"S064",page:1,bbox:[416,798,788,844],suggest:true},
-  {sample:"S071",page:2,bbox:[132,52,495,73],suggest:true},
-  {sample:"S087",page:1,bbox:[337,226,443,235],suggest:true},
+  {sample:"S064",page:1,bbox:[416,786,788,856],suggest:true},
+  {sample:"S071",page:2,bbox:[132,40,495,85],suggest:true},
+  {sample:"S087",page:1,bbox:[337,214,443,247],suggest:true},
   {sample:"S088",page:2,bbox:[87,638,470,714],suggest:true},
+  {sample:"walkthrough",page:2,bbox:[436,828,557,892],suggest:true},
   {sample:"S027",page:24,bbox:[160,51,455,68],suggest:false},
   {sample:"S041",page:5,bbox:[134,98,905,114],suggest:false},
 ];
@@ -83,7 +84,18 @@ for (const {sample,page,bbox,suggest} of cases) {
     fireEvent.click(screen.getByRole("button",{name:"查看引用"}));
     const box=await screen.findByTestId("source-unit-highlight");
     assertBox(box,bbox);
-    assert.ok(screen.getByTestId("source-zoom").querySelector(".border-yellow-500"));
+    const zoom = screen.getByTestId("source-zoom");
+    const canvas = zoom.querySelector("canvas")!;
+    const zoomBox = zoom.querySelector<HTMLElement>(".border-yellow-500")!;
+    assert.equal(canvas.parentElement!.style.boxSizing, "content-box");
+    // The clipped canvas and the overlay must use the same two axes. The
+    // previous intrinsic-height canvas drifted vertically at the page bottom.
+    const [x, y, right, bottom] = bbox;
+    const percent = (value: string) => parseFloat(value);
+    assert.ok(Math.abs((percent(zoomBox.style.left) - percent(canvas.style.left)) / percent(canvas.style.width) - x / 1000) < 1e-6);
+    assert.ok(Math.abs((percent(zoomBox.style.top) - percent(canvas.style.top)) / percent(canvas.style.height) - y / 1000) < 1e-6);
+    assert.ok(Math.abs(percent(zoomBox.style.width) / percent(canvas.style.width) - (right - x) / 1000) < 1e-6);
+    assert.ok(Math.abs(percent(zoomBox.style.height) / percent(canvas.style.height) - (bottom - y) / 1000) < 1e-6);
     assert.ok(screen.getByTestId("source-original-page").querySelector("canvas"));
     assert.match(screen.getByRole("link",{name:"放大整页（新窗口）"}).getAttribute("href")!,new RegExp("#page="+page+"$"));
     assert.equal(requests.filter(path=>path.endsWith("/download")).length,1);
@@ -113,7 +125,7 @@ test("same-page citation and table header are both named, even for a shared box"
   assertBox(await screen.findByTestId("source-unit-highlight"),bbox);
 });
 
-const frozenBox:BBox=[416,798,788,844];
+const frozenBox:BBox=[416,786,788,856];
 function frozenLocation(bbox:BBox, page=1) {
   return {suggest_review:true,citation_location:{source_file_sha256:sha,complete:true,
     pages:[locationPage(page,[{bbox,role:"citation"}])]}};
@@ -163,7 +175,7 @@ for (const entry of [
 test("late geometry responses from a previous citation cannot replace the current reference or reopen a closed preview", async () => {
   let finishOld!: (response:Response)=>void;
   const old=new Promise<Response>(resolve=>{finishOld=resolve;});
-  const currentBox:BBox=[132,52,495,73];
+  const currentBox:BBox=[132,40,495,85];
   const requests:string[]=[];
   globalThis.fetch=async input=>{
     const url=new URL(String(input));

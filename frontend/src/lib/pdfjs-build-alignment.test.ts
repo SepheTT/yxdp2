@@ -25,8 +25,11 @@
  * Run with: npx tsx src/lib/pdfjs-build-alignment.test.ts
  */
 import assert from "node:assert/strict";
-import { realpathSync, readFileSync } from "node:fs";
+import { realpathSync, readFileSync, mkdtempSync, readdirSync, rmSync } from "node:fs";
+import { execFileSync } from "node:child_process";
+import { tmpdir } from "node:os";
 import path from "node:path";
+import { pdfDocumentOptions } from "./pdfjs-options";
 
 const frontendRoot = path.resolve(__dirname, "../..");
 
@@ -83,5 +86,24 @@ assert.match(
   /workerSrc = `\$\{basePath\}\/pdfjs\/pdf\.worker\.min\.mjs`/,
   `SourcePdfCanvas must load the worker copied to ${publicWorkerPath}`,
 );
+
+const localAssets = mkdtempSync(path.join(tmpdir(), "pdfjs-assets-"));
+try {
+  execFileSync(process.execPath, [path.join(frontendRoot, "scripts/copy-pdf-worker.mjs")], { cwd: localAssets });
+  const installedMaps = path.join(path.dirname(apiEntry), "../cmaps");
+  const copiedMaps = path.join(localAssets, "public/pdfjs/cmaps");
+  assert.ok(readdirSync(installedMaps).some(name => name.endsWith(".bcmap")));
+  assert.deepEqual(readdirSync(copiedMaps).sort(), readdirSync(installedMaps).sort());
+  for (const name of readdirSync(installedMaps)) {
+    assert.deepEqual(readFileSync(path.join(copiedMaps, name)), readFileSync(path.join(installedMaps, name)));
+  }
+} finally {
+  rmSync(localAssets, { recursive: true, force: true });
+}
+const basePath = (process.env.NEXT_PUBLIC_BASE_PATH ?? "").replace(/\/$/, "");
+assert.deepEqual(pdfDocumentOptions, {cMapUrl: `${basePath}/pdfjs/cmaps/`, cMapPacked: true});
+assert.match(canvasSource, /options=\{pdfDocumentOptions\}/);
+const citationCanvas = readFileSync(path.join(frontendRoot, "src/components/knowledge-sources/CitationPdfCanvas.tsx"), "utf8");
+assert.match(citationCanvas, /getDocument\(\{url, \.\.\.pdfDocumentOptions\}\)/);
 
 console.log("pdfjs build alignment: passed");

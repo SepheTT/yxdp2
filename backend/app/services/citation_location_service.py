@@ -16,8 +16,8 @@ from app.core.database import fetch_one, loads_json
 from app.services.document_ir_repository_service import load_document_ir_view
 from app.services.document_retrieval_projection_repository_service import load_retrieval_projection
 from app.services.document_retrieval_projection_service import (
-    CONTINUATION_EVIDENCE_KINDS, rebuild_v3_evidence_text, resolve_table_continuations,
-    row_cell_ids_with_merged_origins,
+    CONTINUATION_EVIDENCE_KINDS, build_table_row_context, rebuild_v3_evidence_text,
+    resolve_table_continuations, row_cell_ids_with_merged_origins, table_row_context_view,
 )
 from app.services.general_run_knowledge_source_service import resolve_parse_original
 from app.services.text_supplement_contract import page_image_bbox
@@ -205,6 +205,30 @@ def locate_regions(ir, chunk):
     return ({'page_no': page, 'kind': 'full_page'},)
 
 
+def _verify_rendered_table_row(ir, chunk, pointer):
+    """Replay the host's materialized excerpt against its frozen projection row."""
+    ref = chunk['source_ref']
+    structural = pointer.get('structural_ref') or {}
+    binding = structural.get('table_context_binding')
+    if (pointer.get('source_type') != 'table_row' or ref.get('unit_kind') != 'table_row'
+            or not isinstance(binding, dict) or not binding.get('component_cell_ids')
+            or any(structural.get(key) != ref.get(key) for key in ('table_id', 'row_id'))):
+        raise ValueError('citation evidence changed')
+    view = table_row_context_view(ir, ref)
+    table = _one(view.get('tables', []), 'table_id', ref['table_id'])
+    rows = [row for row in view.get('table_rows', []) if row.get('table_id') == ref['table_id']]
+    row = _one(rows, 'row_id', ref['row_id'])
+    cells = {cell['cell_id']: cell for cell in view.get('table_cells', [])
+             if cell.get('table_id') == ref['table_id']}
+    context = build_table_row_context(table, row, rows, cells)
+    text = context.pop('rendered_text')
+    if (not text or context != binding or pointer.get('text') != text
+            or pointer.get('content_hash') != context['rendered_text_hash']
+            or not _hash_equal(pointer['content_hash'], text)):
+        raise ValueError('citation rendered table evidence changed')
+    return text
+
+
 def prepare_citation(conn, pointer, *, user_id, role, resolved=None, structural_source=False):
     """Called after the owning entry's original text authorization/revalidation.
 
@@ -285,13 +309,15 @@ def prepare_citation(conn, pointer, *, user_id, role, resolved=None, structural_
         raise ValueError('citation live unit changed')
     if loads_json(live.get('source_ref_json'), {}) != chunk.get('source_ref'):
         raise ValueError('citation live geometry changed')
-    fixed_hash = pointer.get('evidence_text_hash') or pointer.get('content_hash')
-    if fixed_hash and fixed_hash != chunk['evidence_text_hash']:
-        raise ValueError('citation evidence changed')
     if pointer.get('source_unit_id') and pointer['source_unit_id'] != chunk['source_unit_id']:
         raise ValueError('citation identity changed')
     if rebuild_v3_evidence_text(ir, chunk) != text:
         raise ValueError('citation IR text changed')
+    fixed_hash = pointer.get('evidence_text_hash') or pointer.get('content_hash')
+    if fixed_hash and fixed_hash != chunk['evidence_text_hash']:
+        if fixed_hash != pointer.get('content_hash'):
+            raise ValueError('citation evidence changed')
+        text = _verify_rendered_table_row(ir, chunk, pointer)
     return Citation(doc, parse, projection, path, sha, str(pointer.get('document_name') or pointer.get('document_title') or pointer.get('doc_title') or file_row['original_name']),
                     text, locate_regions(ir, chunk), bool(pointer.get('evidence_recognition') or chunk.get('evidence_recognition')), file_row['original_name'])
 
@@ -432,6 +458,19 @@ def location_bbox(region, geometry):
     return page_image_bbox(region, frame)[0]
 
 
+def _display_bbox(region, geometry, audit):
+    box = location_bbox(region, geometry)
+    # On scanned blocks MinerU's line edges are approximate. Retain the same
+    # verified anchor and include one line of vertical context on either side.
+    if (box is not None and geometry.get('rotation') == 0 and region.get('kind') == 'block'
+            and region.get('bbox_space') == 'mineru_normalized_1000'
+            and any(image[0] <= box[0] and image[1] <= box[1]
+                    and image[2] >= box[2] and image[3] >= box[3]
+                    for image in audit.get('image_bboxes', []))):
+        return [box[0], max(0, box[1] - 12), box[2], min(1000, box[3] + 12)]
+    return box
+
+
 def citation_location(citation, *, geometry_only=False):
     """Return display coordinates and a conservative warning."""
     if not citation:
@@ -446,8 +485,9 @@ def citation_location(citation, *, geometry_only=False):
         missing = [page for page in page_numbers if not geometries.get(page)]
         if missing:
             try:
-                geometries.update({page: value['geometry'] for page, value in
-                                   _run_pdf_check(citation, missing[:12], geometry_only=True).items()})
+                fresh = _run_pdf_check(citation, missing[:12], geometry_only=True)
+                geometries.update({page: value['geometry'] for page, value in fresh.items()})
+                audits.update(fresh)
             except (subprocess.SubprocessError, ValueError, OSError, KeyError, TypeError):
                 pass
     pages = {}
@@ -465,7 +505,7 @@ def citation_location(citation, *, geometry_only=False):
         for contribution in region.get('roles', [role]):
             if contribution not in page['roles']:
                 page['roles'].append(contribution)
-        box = location_bbox(region, geometry)
+        box = _display_bbox(region, geometry, audit)
         if box is None:
             complete = page['complete'] = False
         elif not any(b['bbox'] == box for b in page['boxes']):
