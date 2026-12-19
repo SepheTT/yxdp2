@@ -7,6 +7,7 @@ for every occurrence. Offsets always refer to the unchanged source string.
 from __future__ import annotations
 
 import re
+import unicodedata
 from dataclasses import dataclass
 
 SEARCH_TEXT_POLICY = "source_formula_search_text/v1"
@@ -31,6 +32,8 @@ _RUN_CHAR = re.compile(r"[A-Za-z0-9\s\\^_{}$%+\-−=*/<>.,;:|&#!?()\[\]~°∞∼
 _MARKER = re.compile(r"\\|\^|_\{|\$")
 _PATH = re.compile(r'(?i)(?:[A-Z]:[\\/]|(?:https?|file)://|(?:latex)?images/|\.(?:png|jpg|pdf)\b|\x60)')
 _SEGMENTED_IDENTIFIER = re.compile(r"[A-Za-z][A-Za-z0-9]*_\{\d+\}\s*-\s*(?:\([A-Za-z0-9-]+\)|[A-Za-z0-9]+)\s*-\s*[A-Za-z0-9]+")
+_UNICODE_SCRIPT = re.compile(r"[¹²³\u2070-\u209f\u1d2c-\u1d7f\u1d9b-\u1dbf]")
+_CONTINUATION_OPERATOR = r"(?:[=+*/^_−±×÷≈≠≤≥<>-]|\\(?:times|div|cdot|pm|approx|leq?|geq?|neq?)(?![A-Za-z]))"
 
 
 @dataclass(frozen=True)
@@ -53,13 +56,55 @@ def has_open_formula(text: str) -> bool:
     )
 
 
+def blocked_formula_fragments(fragments: list[str]) -> set[int]:
+    """Track unresolved outer syntax through all consecutive source fragments.
+
+    A closing fragment is still part of the expression; only the following
+    independent fragment is eligible again. Operators can link either edge.
+    """
+    blocked = set()
+    depth = 0
+    math_delimiter = None
+    pending = False
+    previous = ""
+    previous_index = None
+    for index, fragment in enumerate(fragments):
+        if not fragment.strip():
+            continue
+        if previous_index is not None and (re.search(_CONTINUATION_OPERATOR + r"\s*$", previous)
+                                           or re.match(r"\s*" + _CONTINUATION_OPERATOR, fragment)):
+            blocked.update((previous_index, index))
+        if depth or math_delimiter or pending or _MARKER.search(fragment):
+            if depth or math_delimiter or pending:
+                blocked.add(index)
+            depth += fragment.count("{") - fragment.count("}")
+            for delimiter in re.findall(r"\${1,2}", fragment):
+                if math_delimiter is None:
+                    math_delimiter = delimiter
+                elif delimiter == math_delimiter:
+                    math_delimiter = None
+            trailing = re.search(r"\\([A-Za-z]+)\s*$", fragment)
+            pending = bool(trailing and trailing[1] not in _SYMBOLS and trailing[1] not in {"circ", "mug", "sim"})
+            pending = pending or bool(re.search(r"[_^]\s*$", fragment))
+            if depth or math_delimiter or pending:
+                blocked.add(index)
+                if depth < 0:
+                    if previous_index is not None:
+                        blocked.add(previous_index)
+                    depth = 0
+        previous = fragment
+        previous_index = index
+    return blocked
+
+
 def _runs(text: str):
     """Maximal source runs; braces keep even unknown outer macros intact."""
     start = None
     depth = 0
     math = False
     for index, char in enumerate(text):
-        allowed = bool(_RUN_CHAR.fullmatch(char)) and char != "\n"
+        allowed = char != "\n" and (bool(_RUN_CHAR.fullmatch(char) or _UNICODE_SCRIPT.fullmatch(char))
+                                    or unicodedata.category(char) == "Sm")
         if start is None:
             if not allowed:
                 continue
@@ -86,8 +131,13 @@ def _digit_runs(text: str) -> list[str]:
         r"[0-9]+|[⁰¹²³⁴⁵⁶⁷⁸⁹]+|[₀₁₂₃₄₅₆₇₈₉]+", text)]
 
 
+def preserves_digit_runs(source: str, derived: str) -> bool:
+    return _digit_runs(source) == _digit_runs(derived)
+
+
 def _convert_run(value: str) -> str | None:
     if (not value or not _MARKER.search(value) or "\n" in value or _PATH.search(value)
+            or _UNICODE_SCRIPT.search(value)
             or _SEGMENTED_IDENTIFIER.search(value)
             or re.search(r"\d\s+\d", value)):
         return None
@@ -193,7 +243,7 @@ def _convert_run(value: str) -> str | None:
         out.append(replacement)
         cursor = end
     result = "".join(out)
-    if result == source or _digit_runs(source) != _digit_runs(result):
+    if result == source or not preserves_digit_runs(source, result):
         return None
     return result
 
@@ -202,6 +252,14 @@ def formula_edits(text: str, ranges: list[tuple[int, int]] | None = None) -> lis
     if not _MARKER.search(text) or "`" in text or _PATH.search(text):
         return []
     ranges = [(0, len(text))] if ranges is None else ranges
+    lines = text.split("\n")
+    blocked_lines = blocked_formula_fragments(lines)
+    blocked_starts = set()
+    offset = 0
+    for index, line in enumerate(lines):
+        if index in blocked_lines:
+            blocked_starts.add(offset)
+        offset += len(line) + 1
     edits = []
     for start, end in _runs(text):
         raw = text[start:end]
@@ -213,10 +271,7 @@ def formula_edits(text: str, ranges: list[tuple[int, int]] | None = None) -> lis
             continue
         # A formula continuation on the other side of a physical line
         # boundary is not an independently proven complete expression.
-        before_line = text[:start].rstrip(" \t")
-        after_line = text[end:].lstrip(" \t")
-        if (re.search(r"(?:[=+*/^_-]|\\[A-Za-z]+)\s*\n$", before_line)
-                or re.match(r"\n\s*[=+*/^_±×÷]", after_line)):
+        if text.rfind("\n", 0, start) + 1 in blocked_starts:
             continue
         replacement = _convert_run(text[start:end])
         if replacement is not None:

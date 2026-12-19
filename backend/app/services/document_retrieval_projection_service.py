@@ -38,7 +38,8 @@ from app.services.document_parser_self_description import (
 )
 from app.services.document_non_body_policy import NON_BODY_POLICY, non_body_hits
 from app.services.document_search_text import (
-    SEARCH_TEXT_POLICY, FormulaEdit, apply_formula_edits, formula_edits, has_open_formula,
+    SEARCH_TEXT_POLICY, FormulaEdit, apply_formula_edits, blocked_formula_fragments, formula_edits, has_open_formula,
+    preserves_digit_runs,
 )
 from app.services.document_structure_contract import (
     graph_qa_eligible, FIGURE_CAPTION_POLICY, FIGURE_TEXT_POLICY, FIGURE_TEXT_KIND, figure_text_binding,
@@ -673,65 +674,117 @@ def render_figure_edge_evidence(
     )
 
 
+# The renderer carries source identities alongside its text. Equal-looking
+# cells and headers cannot borrow each other's decisions or window ranges.
+_TablePart = tuple[str, str | None]
+
+
+def _table_note_key(table_id: str, kind: str, index: int) -> str:
+    return f"table-{kind}:{table_id}:{index}"
+
+
+def _join_table_parts(groups: list[list[_TablePart]], separator: str) -> list[_TablePart]:
+    parts: list[_TablePart] = []
+    for group in groups:
+        if parts:
+            parts.append((separator, None))
+        parts.extend(group)
+    return parts
+
+
+def _render_table_parts(parts: list[_TablePart], spans: list[tuple[str, int, int]] | None) -> str:
+    if spans is not None:
+        offset = 0
+        for value, key in parts:
+            if key is not None:
+                spans.append((key, offset, offset + len(value)))
+            offset += len(value)
+    return "".join(value for value, _ in parts)
+
+
+def _table_caption_parts(table: dict[str, Any]) -> list[_TablePart]:
+    # A synthesized continuation caption has no exact original caption identity.
+    # The source captions are held back in the derivation below as well.
+    inherited = table.get("_continuation_source_table_id")
+    groups = [[(_compact(value), None if inherited else _table_note_key(table["table_id"], "caption", index))]
+              for index, value in enumerate(table.get("caption") or [], start=1) if _compact(value)]
+    return _join_table_parts(groups, "；")
+
+
+def _table_row_cells(table, row, cells_by_id) -> list[tuple[list[_TablePart], _TablePart]]:
+    result = []
+    for cell_id in _display_row_cell_ids(table, row, cells_by_id):
+        cell = cells_by_id.get(str(cell_id))
+        value = _compact((cell or {}).get("text"))
+        if not cell or not value:
+            continue
+        headers = {}
+        for header in cell.get("header_path_json") or []:
+            label = _header_label(header)
+            if not label or label in headers:
+                continue
+            header_id = header.get("cell_id") if isinstance(header, dict) else None
+            # Only a real source cell can authorize a derived header. A
+            # historical label without identity remains literal.
+            headers[label] = header_id if header_id in cells_by_id else None
+        label = _join_table_parts([[(text, f"table-cell:{key}" if key else None)]
+                                   for text, key in headers.items()], " > ")
+        if "".join(text for text, _ in label) == value:
+            label = []
+        result.append((label, (value, f"table-cell:{cell_id}")))
+    return result
+
+
 def render_table_row(
     table: dict[str, Any],
     row: dict[str, Any],
     cells_by_id: dict[str, dict[str, Any]],
+    *,
+    source_spans: list[tuple[str, int, int]] | None = None,
 ) -> str:
-    captions = [_compact(value) for value in table.get("caption") or [] if _compact(value)]
-    cells: list[str] = []
-    for cell_id in _display_row_cell_ids(table, row, cells_by_id):
-        cell = cells_by_id.get(str(cell_id))
-        if not cell:
-            continue
-        value = _compact(cell.get("text"))
-        if not value:
-            continue
-        headers = [text for text in map(_header_label, cell.get("header_path_json") or []) if text]
-        label = " > ".join(dict.fromkeys(headers))
-        # Only a label that repeats the value verbatim is noise ("药物: 药物").
-        cells.append(value if label == value else (f"{label}: {value}" if label else value))
-    pieces = []
+    captions = _table_caption_parts(table)
+    cells = [label + [(": ", None), value] if label else [value]
+             for label, value in _table_row_cells(table, row, cells_by_id)]
+    groups = []
     if captions:
-        pieces.append("表题：" + "；".join(captions))
-    pieces.append("表格行：" + "；".join(cells or [_compact(row.get("text"))]))
+        groups.append([("表题：", None), *captions])
+    row_parts = _join_table_parts(cells, "；") if cells else [(_compact(row.get("text")), None)]
+    if row_parts[0][0]:
+        groups.append([("表格行：", None), *row_parts])
     footnotes, _ = _table_footnotes_for_row(table, row, cells_by_id)
     if footnotes:
-        pieces.append("表注：" + "；".join(text for _, text in footnotes))
-    return "\n".join(piece for piece in pieces if piece and not piece.endswith("："))
+        groups.append([("表注：", None), *_join_table_parts([
+            [(text, _table_note_key(table["table_id"], "footnote", index))]
+            for index, text in footnotes], "；")])
+    return _render_table_parts(_join_table_parts([group for group in groups
+                                                  if not group[-1][0].endswith("：")], "\n"), source_spans)
 
 
 def linearize_table_row(
     table: dict[str, Any],
     row: dict[str, Any],
     cells_by_id: dict[str, dict[str, Any]],
+    *,
+    source_spans: list[tuple[str, int, int]] | None = None,
 ) -> str:
     """Build one embedding-friendly fact sentence without HTML syntax."""
-    caption = "；".join(_compact(value) for value in table.get("caption") or [] if _compact(value))
-    row_cells: list[tuple[str, str]] = []
-    for cell_id in _display_row_cell_ids(table, row, cells_by_id):
-        cell = cells_by_id.get(str(cell_id))
-        if not cell:
-            continue
-        value = _compact(cell.get("text"))
-        if not value:
-            continue
-        headers = [text for text in map(_header_label, cell.get("header_path_json") or []) if text]
-        label = " > ".join(dict.fromkeys(headers))
-        row_cells.append((label, value))
+    captions = _table_caption_parts(table)
+    row_cells = _table_row_cells(table, row, cells_by_id)
     if not row_cells:
         return ""
-    row_label = row_cells[0][1]
-    facts = []
-    for label, value in row_cells[1:]:
-        facts.append(f"“{label}”为“{value}”" if label and label != value else f"值为“{value}”")
-    if not facts:
-        label, value = row_cells[0]
-        facts.append(f"“{label}”为“{value}”" if label and label != value else f"内容为“{value}”")
-        row_label = ""
-    prefix = f"在“{caption}”中，" if caption else "在该表格中，"
-    subject = f"对于“{row_label}”，" if row_label else ""
-    return prefix + subject + "；".join(facts) + "。"
+    prefix = [("在“", None), *captions, ("”中，", None)] if captions else [("在该表格中，", None)]
+    if len(row_cells) > 1:
+        prefix += [("对于“", None), row_cells[0][1], ("”，", None)]
+        facts = row_cells[1:]
+        generic = "值为“"
+    else:
+        facts = row_cells
+        generic = "内容为“"
+    groups = []
+    for label, value in facts:
+        groups.append([("“", None), *label, ("”为“", None), value, ("”", None)]
+                      if label else [(generic, None), value, ("”", None)])
+    return _render_table_parts(prefix + _join_table_parts(groups, "；") + [("。", None)], source_spans)
 
 
 def _anchor_for_row(table: dict[str, Any], row: dict[str, Any]) -> int | None:
@@ -2624,40 +2677,39 @@ def _derive_projection_search_texts(document_ir: dict[str, Any], chunks: list[di
     for keys in families.values():
         if len(keys) > 1:
             blocked.update(keys)
-    # Source fragments can be separate parser items. A visibly open expression
-    # invalidates both sides of that boundary, even if the next item is simple.
+    # A fragment can close several parser items after the opening item.
     ordered_blocks = sorted(blocks.values(), key=lambda b: (
         b.get("page_no") or 0, b.get("page_order_index") or 0))
-    for index, block in enumerate(ordered_blocks):
-        if has_open_formula(sources[block["block_id"]]):
-            blocked.add(block["block_id"])
-            if index + 1 < len(ordered_blocks):
-                blocked.add(ordered_blocks[index + 1]["block_id"])
+    ordered_keys = [block["block_id"] for block in ordered_blocks]
+    blocked.update(ordered_keys[index] for index in blocked_formula_fragments(
+        [sources[key] for key in ordered_keys]))
 
     view = resolve_table_continuations(document_ir) if document_ir.get("tables") else document_ir
     cells = {c["cell_id"]: c for c in view.get("table_cells") or []}
     tables = {t["table_id"]: t for t in view.get("tables") or []}
+    rows = {r["row_id"]: r for r in view.get("table_rows") or []}
+    original_tables = {t["table_id"]: t for t in document_ir.get("tables") or []}
     bad_tables = {c["table_id"] for c in cells.values()
                   if has_open_formula(str(c.get("text") or ""))}
-    table_sources = {}
-    for cell in cells.values():
-        raw = str(cell.get("text") or "")
-        # The same exact constituent inherited as a header must share decisions.
-        # Equal strings are conservatively grouped within the document.
-        key = "table:" + raw
-        sources[key] = raw
+    for cell_id, cell in cells.items():
+        key = f"table-cell:{cell_id}"
+        sources[key] = str(cell.get("text") or "")
         if cell.get("table_id") in bad_tables:
             blocked.add(key)
-        for header in cell.get("header_path_json") or []:
-            header_raw = str(header.get("text") or "") if isinstance(header, dict) else str(header or "")
-            sources["table:" + header_raw] = header_raw
-    for table_id, table in tables.items():
-        original_table = next(t for t in document_ir.get("tables") or [] if t["table_id"] == table_id)
-        values = [str(v or "") for v in (original_table.get("caption") or []) + (original_table.get("footnote") or [])]
-        table_sources[table_id] = {"table:" + value: value for value in values}
-        sources.update(table_sources[table_id])
-        if table_id in bad_tables:
-            blocked.update(table_sources[table_id])
+    for table_id, table in original_tables.items():
+        for kind in ("caption", "footnote"):
+            for index, value in enumerate(table.get(kind) or [], start=1):
+                key = _table_note_key(table_id, kind, index)
+                sources[key] = str(value or "")
+                if table_id in bad_tables:
+                    blocked.add(key)
+    for table in tables.values():
+        # A continuation title is synthesized (possibly from several titles).
+        # Do not edit a source title in only some of its representations.
+        source_id = table.get("_continuation_source_table_id")
+        if source_id:
+            blocked.update(_table_note_key(source_id, "caption", index)
+                           for index, _ in enumerate(original_tables[source_id].get("caption") or [], start=1))
 
     # Source paths are raw. Only an exact, unique, actually returned heading
     # can be normalized in other units' context.
@@ -2666,16 +2718,26 @@ def _derive_projection_search_texts(document_ir: dict[str, Any], chunks: list[di
         if block.get("role_hint") == "heading" or block.get("block_kind") == "section_heading":
             headings[sources[key]].append(key)
 
+    def exact_occurrences(rendered, occurrences):
+        exact = []
+        for key, a, b in occurrences:
+            if sources.get(key) == rendered[a:b]:
+                exact.append((key, a, b))
+            else:
+                # Compaction or a stale header copy cannot authorize a change
+                # in any representation of this source cell/title/note.
+                blocked.add(key)
+        return exact
+
     mappings = []
     full_table_sources = {}
-    continuation_views = {TABLE_CONTINUATION_POLICY: view}
     for chunk in chunks:
         ref = chunk.get("source_ref") or {}
         kind = ref.get("unit_kind")
         context = str(chunk.get("search_context") or "")
         start, end = chunk["char_start"], chunk["char_end"]
         source_occurrences = []
-        context_sources = {}
+        context_occurrences = []
         if kind == "block":
             key = ref.get("block_id")
             if key in sources:
@@ -2684,30 +2746,43 @@ def _derive_projection_search_texts(document_ir: dict[str, Any], chunks: list[di
             table_id = ref.get("table_id")
             unit_id = chunk["source_unit_id"]
             if unit_id not in full_table_sources:
-                full = rebuild_v3_evidence_text(document_ir, chunk, full_source=True,
-                                                 continuation_views=continuation_views)
-                values = dict(table_sources.get(table_id, {}))
+                evidence_spans = []
+                linear_spans = []
+                linearization = ""
                 if kind == "table_row":
-                    for cell_id in ref.get("cell_ids") or []:
-                        cell = cells.get(cell_id) or {}
-                        value = str(cell.get("text") or "")
-                        values["table:" + value] = value
-                        for header in cell.get("header_path_json") or []:
-                            value = str(header.get("text") or "") if isinstance(header, dict) else str(header or "")
-                            values["table:" + value] = value
+                    table, row = tables[table_id], rows[ref["row_id"]]
+                    full = render_table_row(table, row, cells, source_spans=evidence_spans)
+                    linearization = linearize_table_row(table, row, cells, source_spans=linear_spans)
+                else:
+                    note_kind = kind.removeprefix("table_")
+                    key = _table_note_key(table_id, note_kind, ref[f"{note_kind}_index"])
+                    raw = _compact(sources[key])
+                    prefix = "表题：" if note_kind == "caption" else "表注："
+                    full = prefix + raw
+                    evidence_spans.append((key, len(prefix), len(full)))
                 if table_id in bad_tables:
-                    blocked.update(values)
-                full_table_sources[unit_id] = (_source_occurrences(full, values), values)
-            source_occurrences, values = full_table_sources[unit_id]
-            context_sources.update(values)
+                    blocked.update(key for key, _, _ in evidence_spans + linear_spans)
+                full_table_sources[unit_id] = (
+                    exact_occurrences(full, evidence_spans), linearization,
+                    exact_occurrences(linearization, linear_spans))
+            source_occurrences, linearization, linear_occurrences = full_table_sources[unit_id]
+            if linearization and context.endswith(linearization):
+                offset = len(context) - len(linearization)
+                if offset == 0 or context[offset - 1] == "\n":
+                    context_occurrences.extend((key, a + offset, b + offset)
+                                               for key, a, b in linear_occurrences)
         for key, a, b in source_occurrences:
             if a < end and start < b:
                 ranges[key].append((max(start, a) - a, min(end, b) - a))
-        for title in chunk.get("section_path_json") or []:
+        section_path = chunk.get("section_path_json") or []
+        heading_context = _search_context(section_path)
+        heading_sources = {}
+        for title in section_path:
             keys = headings.get(str(title), [])
             if len(keys) == 1:
-                context_sources[keys[0]] = sources[keys[0]]
-        context_occurrences = _source_occurrences(context, context_sources)
+                heading_sources[keys[0]] = sources[keys[0]]
+        if heading_context and context.startswith(heading_context):
+            context_occurrences.extend(_source_occurrences(heading_context, heading_sources))
         mappings.append((source_occurrences, context_occurrences))
 
     edits = {key: formula_edits(sources[key], windows) for key, windows in ranges.items()
@@ -2902,6 +2977,8 @@ def validate_document_retrieval_projection_v3(
             raise ProjectionV3Error("projection_search_hash_mismatch")
         if ((not search_policy and search != _combine_search_text(context, evidence))
                 or (expected_searches is not None and search != expected_searches[chunk_index])):
+            raise ProjectionV3Error("projection_search_text_mismatch")
+        if search_policy and not preserves_digit_runs(_combine_search_text(context, evidence), search):
             raise ProjectionV3Error("projection_search_text_mismatch")
         if analyze_search_text(search) != str(chunk.get("lexical_text") or ""):
             raise ProjectionV3Error("projection_lexical_text_mismatch")

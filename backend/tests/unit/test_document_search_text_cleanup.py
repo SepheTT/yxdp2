@@ -65,6 +65,26 @@ class FormulaTests(unittest.TestCase):
         for a, b in (("10⁵", "105"), ("10⁻⁵", "105"), ("≥5%", "≤5%"), ("≥5%", "5%")):
             self.assertNotEqual(readable_formula_text(a), readable_formula_text(b))
 
+    def test_mixed_unicode_scripts_and_math_symbols_keep_complete_expression(self):
+        for raw in (r"10^{-5}²", r"10^{2}³", r"CO_{2}₃", r"¹⁴C^{2}",
+                    r"10^{2}≈\unknown{x}", r"\unknown{x}≠10^{2}"):
+            with self.subTest(raw=raw):
+                self.assertEqual(readable_formula_text(raw), raw)
+                self.assertEqual(formula_query_variants(raw), [raw])
+                self.assertFalse(formula_edits(raw, [(0, len(raw)), (0, len(raw)-1)]))
+        self.assertEqual(readable_formula_text(r"10^{-5}"), "10⁻⁵")
+        self.assertEqual(formula_query_variants("10⁻⁵"), ["10⁻⁵", r"10^{-5}"])
+
+    def test_continuations_on_either_side_of_physical_lines(self):
+        for raw in ("10^{2}+\n3", "10^{2}\n+3", "3±\n10^{2}", "10^{2}\n≈3",
+                    "10^{2}+\n3+\n10^{4}", "\\unknown{\n10^{2}+\n10^{3}}",
+                    "$$\n10^{2}\n10^{3}\n$$", "10^{2}+\n\n10^{3}"):
+            with self.subTest(raw=raw):
+                self.assertEqual(readable_formula_text(raw), raw)
+                self.assertEqual(formula_query_variants(raw), [raw])
+                self.assertEqual(readable_formula_text(raw + "\n10^{-5}"), raw + "\n10⁻⁵")
+        self.assertEqual(readable_formula_text(r"37\circ"), "37°")
+
 
 class FormulaRetrievalTests(unittest.TestCase):
     def test_actual_hybrid_lexical_entry_queries_both_variants_once(self):
@@ -119,6 +139,125 @@ def parser_block(key, order, text, *, role="body", source="mineru_document_block
 
 
 class ProjectionCleanupTests(unittest.TestCase):
+    def assert_replay_rejects_search(self, ir, annotation, projection_data, chunk_index, wrong):
+        tampered = copy.deepcopy(projection_data)
+        chunk = tampered["chunks"][chunk_index]
+        self.assertNotEqual(chunk["search_text"], wrong)
+        chunk.update(search_text=wrong, search_text_hash=projection.chunk_text_hash(wrong),
+                     lexical_text=analyze_search_text(wrong))
+        tampered["projection_hash"] = canonical_hash(projection._projection_v3_hash_payload(tampered))
+        for options in ({}, {"structure_annotation": annotation}):
+            with self.assertRaisesRegex(projection.ProjectionV3Error, "projection_search_text_mismatch"):
+                projection.validate_document_retrieval_projection_v3(tampered, document_ir=ir, **options)
+
+    def test_mixed_script_projection_block_cell_and_overlapping_windows(self):
+        for raw, wrong in ((r"10^{-5}²", "10⁻⁵²"), (r"10^{2}³", "10²³"),
+                           (r"10^{2}≈\unknown{x}", "10²≈\\unknown{x}")):
+            with self.subTest(raw=raw):
+                text = "前文材料。" + raw + "。后文材料。"
+                ir = fixture([_block("mixed", 1, text), _block("safe", 2, r"10^{-5}")],
+                             cells=[raw, r"CO_{2}"])
+                annotation, new = build(ir, max_tokens=15, overlap=8)
+                _, legacy = build(ir, legacy=True, max_tokens=15, overlap=8)
+                mixed = [c for c in new["chunks"] if c["source_ref"].get("block_id") == "mixed"]
+                self.assertGreater(len(mixed), 1)
+                for chunk in mixed:
+                    self.assertEqual(projection.projection_display_text(chunk), chunk["evidence_text"])
+                self.assertEqual([c["evidence_text"] for c in new["chunks"]],
+                                 [c["evidence_text"] for c in legacy["chunks"]])
+                self.assertTrue(any("10⁻⁵" in c["search_text"] for c in new["chunks"]
+                                    if c["source_ref"].get("block_id") == "safe"))
+                rows = [c for c in new["chunks"] if c["source_ref"]["unit_kind"] == "table_row"]
+                self.assertTrue(rows)
+                self.assertTrue(all(wrong not in c["search_text"] for c in rows))
+                self.assertTrue(any(raw in c["search_text"] for c in rows))
+                chunk = next(c for c in rows if raw in c["search_text"])
+                self.assert_replay_rejects_search(ir, annotation, new, new["chunks"].index(chunk),
+                                                  chunk["search_text"].replace(raw, wrong))
+                block = next(c for c in mixed if raw in c["evidence_text"])
+                self.assert_replay_rejects_search(ir, annotation, new, new["chunks"].index(block),
+                                                  block["search_text"].replace(raw, wrong))
+
+    def test_cross_block_and_line_projection_and_tampered_replay(self):
+        for opening in (r"\frac{1}{", r"\unknown{"):
+            raw = [opening, r"10^{2}+", r"10^{3}+", r"10^{4}}", r"10^{-5}"]
+            ir = fixture([_block(f"b{i}", i+1, text) for i, text in enumerate(raw)])
+            annotation, new = build(ir)
+            self.assertEqual([projection.projection_display_text(c) for c in new["chunks"]],
+                             raw[:-1] + ["10⁻⁵"])
+            chunk = new["chunks"][2]
+            self.assert_replay_rejects_search(ir, annotation, new, 2,
+                                              chunk["search_text"].replace(r"10^{3}", "10³"))
+        for raw in ("10^{2}+\n3", "10^{2}\n+3", "3±\n10^{2}", "10^{2}\n≈3"):
+            with self.subTest(raw=raw):
+                ir = fixture([_block("b", 1, raw), _block("safe", 2, r"10^{-5}")])
+                annotation, new = build(ir)
+                self.assertEqual(projection.projection_display_text(new["chunks"][0]), raw)
+                self.assertEqual(projection.projection_display_text(new["chunks"][1]), "10⁻⁵")
+                self.assert_replay_rejects_search(ir, annotation, new, 0,
+                                                  new["chunks"][0]["search_text"].replace(r"10^{2}", "10²"))
+                fragments = raw.split("\n") + [r"10^{-5}"]
+                ir = fixture([_block(f"b{i}", i+1, text) for i, text in enumerate(fragments)])
+                _, new = build(ir)
+                self.assertEqual([projection.projection_display_text(c) for c in new["chunks"]],
+                                 fragments[:-1] + ["10⁻⁵"])
+
+    def test_independent_tables_do_not_share_formula_decisions_by_text(self):
+        from app.services.document_page_text_repair_service import _unaffected_evidence_fingerprint
+
+        ir = fixture([_block("b", 1, "正文。")], cells=[r"CO_{2}", r"\frac{1}{"])
+        ir["tables"].append({**ir["tables"][0], "table_id": "t2", "caption": ["第二张表"],
+                             "page_order_index": 14})
+        ir["table_rows"].append({**ir["table_rows"][0], "table_id": "t2", "row_id": "r2",
+                                 "cell_ids": ["c3", "c4"], "page_order_index": 14})
+        ir["table_cells"].extend([{**c, "table_id": "t2", "cell_id": cid, "text": value}
+                                  for c, cid, value in zip(ir["table_cells"], ("c3", "c4"), (r"CO_{2}", "结果"))])
+        ir["ir_hash"] = canonical_hash({k: v for k, v in ir.items() if k != "ir_hash"})
+        repaired = copy.deepcopy(ir)
+        repaired["table_cells"][1]["text"] = "正常"
+        repaired["ir_hash"] = canonical_hash({k: v for k, v in repaired.items() if k != "ir_hash"})
+        annotation, before = build(ir, max_tokens=96)
+        _, after = build(repaired, max_tokens=96)
+        _, old_before = build(ir, legacy=True, max_tokens=96)
+        _, old_after = build(repaired, legacy=True, max_tokens=96)
+        def rows(p, table_id):
+            return [c for c in p["chunks"] if c["source_ref"].get("table_id") == table_id]
+        def fingerprint(c):
+            return (_unaffected_evidence_fingerprint(c), c["search_text"], c["evidence_segments"],
+                    c["search_text_hash"], c["lexical_text"])
+        self.assertEqual([fingerprint(c) for c in rows(before, "t2")],
+                         [fingerprint(c) for c in rows(after, "t2")])
+        self.assertTrue(any("CO₂" in c["search_text"] for c in rows(before, "t2")))
+        self.assertFalse(any("CO₂" in c["search_text"] for c in rows(before, "t1")))
+        self.assertTrue(any("CO₂" in c["search_text"] for c in rows(after, "t1")))
+        self.assertEqual([fingerprint(c) for c in rows(old_before, "t2")],
+                         [fingerprint(c) for c in rows(old_after, "t2")])
+        chunk = next(c for c in rows(before, "t2") if "CO₂" in c["search_text"])
+        self.assert_replay_rejects_search(ir, annotation, before, before["chunks"].index(chunk),
+                                          chunk["search_text"].replace("CO₂", r"CO_{2}"))
+
+    def test_continuation_header_reuses_source_cell_identity(self):
+        from backend.tests.unit.test_document_table_continuation_projection import table
+
+        ir = fixture([_block("b", 1, "正文。")])
+        table(ir, "base", 2, 1, ["表 1 参数"], ["参数", r"CO_{2}"])
+        table(ir, "next", 3, 2, ["续表 1"], data=[("数值", "结果")])
+        table(ir, "independent", 4, 2, ["表 2 参数"], data=[(r"CO_{2}", "其他")])
+        ir["ir_hash"] = canonical_hash({k: v for k, v in ir.items() if k != "ir_hash"})
+        _, safe = build(ir, max_tokens=96)
+        def row_texts(p, table_id):
+            return [c["search_text"] for c in p["chunks"] if c["source_ref"].get("table_id") == table_id
+                    and c["source_ref"]["unit_kind"] == "table_row"]
+        self.assertTrue(all("CO₂" in text for table_id in ("base", "next", "independent")
+                            for text in row_texts(safe, table_id)))
+        next_cell = next(c for c in ir["table_cells"] if c["cell_id"] == "next-r1-c1")
+        next_cell["text"] = r"\frac{1}{"
+        ir["ir_hash"] = canonical_hash({k: v for k, v in ir.items() if k != "ir_hash"})
+        _, held = build(ir, max_tokens=96)
+        self.assertTrue(all(r"CO_{2}" in text and "CO₂" not in text
+                            for table_id in ("base", "next") for text in row_texts(held, table_id)))
+        self.assertEqual(row_texts(held, "independent"), row_texts(safe, "independent"))
+
     def test_windows_exact_and_validator_replay(self):
         ir = fixture([
             _block("simple", 1, r"剂量10^{5}。"),
