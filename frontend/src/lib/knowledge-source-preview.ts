@@ -41,6 +41,7 @@ export type CitationLocation = {
     pages: Array<{
       page_no: number;
       complete: boolean;
+      roles?: Array<"citation" | "header">;
       geometry?: {width: number; height: number; rotation: number; cropbox: number[]; cropbox_size: number[]; pdf_view?: number[]} | null;
       boxes: Array<{bbox: [number, number, number, number]; role: "citation" | "header"}>;
     }>;
@@ -76,8 +77,8 @@ export function citationLocationUrl(owner: KnowledgeSourceOwner, ref: string) {
   return citationUrl(owner, ref, "citation-location");
 }
 
-export function fetchCitationLocation(owner: KnowledgeSourceOwner, ref: string) {
-  return citationJson<CitationLocation>(citationLocationUrl(owner, ref));
+export function fetchCitationLocation(owner: KnowledgeSourceOwner, ref: string, geometryOnly = false) {
+  return citationJson<CitationLocation>(citationLocationUrl(owner, ref) + (geometryOnly ? "?geometry_only=true" : ""));
 }
 
 

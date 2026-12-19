@@ -7,6 +7,7 @@ reclaimed for another paid attempt with unknown consumption.
 from __future__ import annotations
 
 import asyncio
+from contextlib import nullcontext
 from datetime import datetime, timezone, timedelta
 import json
 import re
@@ -221,9 +222,9 @@ def accept_context(conn, *, session, actor, is_admin, question, scope):
         **({"source_partitions": partitions} if partitions is not None else {}))
 
 
-def load_turn(turn_id):
-    with get_conn() as conn:
-        turn = fetch_one(conn, "SELECT * FROM chat_agent_turns WHERE turn_id=%s", (turn_id,))
+def load_turn(turn_id, *, conn=None):
+    with (nullcontext(conn) if conn is not None else get_conn()) as connection:
+        turn = fetch_one(connection, "SELECT * FROM chat_agent_turns WHERE turn_id=%s", (turn_id,))
     if turn is None or not is_source_turn(turn):
         raise ValueError("source_qa_turn_missing")
     frozen = object_value(turn["dispatch_context_json"])["source_qa"]

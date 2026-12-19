@@ -10,6 +10,13 @@ from app.parsing.text_layer_audit import _font_text_unmappable
 from app.services.document_page_text_repair_service import _open_pdf
 
 
+def page_geometry(page):
+    return {'width': page.rect.width, 'height': page.rect.height, 'rotation': page.rotation,
+            'cropbox': list(page.cropbox), 'cropbox_size': [page.cropbox.width, page.cropbox.height],
+            'pdf_view': [page.cropbox.x0, page.mediabox.y1 - page.cropbox.y1,
+                         page.cropbox.x1, page.mediabox.y1 - page.cropbox.y0]}
+
+
 def audit_page(pdf, page_no):
     import fitz
 
@@ -117,10 +124,7 @@ def audit_page(pdf, page_no):
                     lines.append({'text': span_text, 'bbox': bounds,
                                   'layout_verified': verified_layout(line, span, glyphs)})
     unresolved += int(sum(len(''.join(line['text'].split())) for line in lines) != len(visible))
-    geometry = {'width': page.rect.width, 'height': page.rect.height, 'rotation': page.rotation,
-                'cropbox': list(page.cropbox), 'cropbox_size': [page.cropbox.width, page.cropbox.height],
-                'pdf_view': [page.cropbox.x0, page.mediabox.y1 - page.cropbox.y1,
-                             page.cropbox.x1, page.mediabox.y1 - page.cropbox.y0]}
+    geometry = page_geometry(page)
     return {'geometry': geometry, 'status': 'success', 'visible_glyphs': len(visible), 'hidden_glyphs': hidden,
             'bad_glyphs': bad, 'duplicate_glyphs': duplicates, 'unmappable_fonts': bad_fonts,
             'image_bboxes': images, 'unresolved_spans': unresolved, 'possible_occluded_glyphs': occluded,
@@ -132,7 +136,8 @@ def audit_page(pdf, page_no):
 def main():
     request = json.load(sys.stdin)
     with _open_pdf(Path(request['path']), request['sha']) as pdf:
-        result = {page: audit_page(pdf, page) for page in request['pages']
+        result = {page: ({'geometry': page_geometry(pdf[page - 1])} if request.get('geometry_only')
+                         else audit_page(pdf, page)) for page in request['pages']
                   if 1 <= page <= len(pdf)}
         json.dump(result, sys.stdout)
 

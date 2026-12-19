@@ -44,7 +44,7 @@ async function run() {
     value: async (input: RequestInfo | URL, init?: RequestInit) => {
       const url = String(input);
       // Status checks must not be counted as full-source reads or feedback writes.
-      if (url.endsWith("/citation-location")) return Response.json({suggest_review:true,citation_location:null});
+      if (url.split("?")[0].endsWith("/citation-location")) return Response.json({suggest_review:true,citation_location:null});
       const body = typeof init?.body === "string" ? JSON.parse(init.body) as Record<string, unknown> : null;
       requests.push({ url, method: init?.method || "GET", body });
       const data = url.includes("document-sources")

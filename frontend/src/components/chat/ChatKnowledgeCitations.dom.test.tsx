@@ -15,7 +15,7 @@ const requests: string[] = [];
 globalThis.fetch = async input => {
   const url = String(input);
   requests.push(url);
-  if (url.endsWith("/citation-location")) return Response.json({ suggest_review: true, citation_location: null });
+  if (url.split("?")[0].endsWith("/citation-location")) return Response.json({ suggest_review: true, citation_location: null });
   if (url.endsWith("/meta")) return Response.json({ preview_supported: "pdf", original_name: "合成指导说明.pdf" });
   if (url.endsWith("/download")) return new Response(new Blob(["synthetic PDF"]));
   throw new Error("unexpected request");

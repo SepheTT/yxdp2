@@ -755,7 +755,7 @@ def download_general_skill_run_knowledge_source_endpoint(
 
 @router.get("/{run_id}/knowledge-sources/{source_ref}/citation-location", dependencies=[Depends(_require_general_engine)])
 def get_run_citation_location(run_id: str, source_ref: str,
-                              current_user: CurrentUser = Depends(get_current_user_short)):
+                              current_user: CurrentUser = Depends(get_current_user_short), geometry_only: bool = False):
     from app.api.deps import ROLE_HIERARCHY
     from app.core.database import get_conn
     from app.services.citation_location_service import prepare_for_view, citation_location
@@ -766,7 +766,7 @@ def get_run_citation_location(run_id: str, source_ref: str,
         resolved = _resolve_knowledge_source(conn, run_id=run_id, source_ref=source_ref, current_user=current_user)
         citation = prepare_for_view(conn, resolved.citation_pointer or {}, current_user, resolved=resolved)
         conn.rollback()
-    return citation_location(citation)
+    return citation_location(citation, geometry_only=geometry_only)
 
 
 @router.get("/{run_id}/supplement-sources/{source_ref}")

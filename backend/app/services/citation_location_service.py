@@ -25,6 +25,7 @@ from app.services.text_supplement_contract import page_image_bbox
 _AUDIT_TTL = 120
 _audited_pages = OrderedDict()
 _audit_slot = threading.Lock()
+_audit_cache_lock = threading.Lock()
 
 
 @dataclass(frozen=True)
@@ -167,7 +168,10 @@ def _table_row_regions(ir, table, row, ref):
     for region in regions:
         key = json.dumps({f: region.get(f) for f in ('kind', 'page_no', 'bbox', 'bbox_space',
                          'source_to_page_image_transform', 'source_page_size')}, sort_keys=True)
-        unique.setdefault(key, region)
+        existing = unique.setdefault(key, {**region, 'roles': []})
+        role = region.get('role', 'citation')
+        if role not in existing['roles']:
+            existing['roles'].append(role)
     return tuple(unique.values())
 
 
@@ -324,6 +328,7 @@ def match_visible(audit, text, region):
         return True, False
     line = matches[0]
     bounds = line['bbox']
+    source_box = box
     box = padded_bbox(box)
     if not (box[0]-1 <= bounds[0] < bounds[2] <= box[2]+1
             and box[1]-1 <= bounds[1] < bounds[3] <= box[3]+1):
@@ -335,9 +340,18 @@ def match_visible(audit, text, region):
             continue
         a = other['bbox']
         overlap = min(a[3], bounds[3]) - max(a[1], bounds[1])
-        if (overlap > .5 * min(a[3]-a[1], bounds[3]-bounds[1])
-                and max(a[0]-bounds[2], bounds[0]-a[2]) <= 16
-                and a[0] < box[2] and a[2] > box[0]):
+        nearby = max(a[0]-bounds[2], bounds[0]-a[2]) <= 16
+        same_line = overlap > .5 * min(a[3]-a[1], bounds[3]-bounds[1])
+        # A dropped script can lie almost entirely above or below the base
+        # span. Unmatched text inside the source window, or immediately at
+        # either end of the span within the tolerance, is ambiguous.
+        # Ordinary neighbouring lines may touch a block's approximate edge.
+        # Require the unmatched span's vertical centre to lie inside it.
+        in_window = (a[0] < source_box[2] and a[2] > source_box[0]
+                     and source_box[1] < (a[1] + a[3]) / 2 < source_box[3])
+        at_end = (min(abs(a[0]-bounds[2]), abs(a[2]-bounds[0])) <= 16
+                  and a[1] < box[3] and a[3] > box[1])
+        if nearby and (same_line or in_window or at_end) and a[0] < box[2] and a[2] > box[0]:
             return True, False
     return True, True
 
@@ -357,34 +371,50 @@ def prepare_for_view(conn, pointer, current_user, *, resolved=None, structural_s
         return False
 
 
-def _run_audit(citation, pages):
-    request = {'path': str(citation.path), 'sha': citation.sha, 'pages': pages}
+def _run_pdf_check(citation, pages, *, geometry_only=False):
+    request = {'path': str(citation.path), 'sha': citation.sha, 'pages': pages,
+               'geometry_only': geometry_only}
     result = subprocess.run([sys.executable, '-m', 'app.services.citation_text_audit'],
                             input=json.dumps(request).encode(), stdout=subprocess.PIPE,
                             stderr=subprocess.DEVNULL, timeout=4, check=True)
     return {int(page): value for page, value in json.loads(result.stdout).items()}
 
 
-def _get_audits(citation, pages):
-    # The caller returns all DB connections before bounded native work.
-    # An overlapping request keeps the conservative warning.
-    if not _audit_slot.acquire(blocking=False):
-        return {}
-    try:
+def _run_audit(citation, pages):
+    return _run_pdf_check(citation, pages)
+
+
+def _cached_audits(citation, pages):
+    with _audit_cache_lock:
         now = time.monotonic()
         for key in list(_audited_pages):
             if now - _audited_pages[key][0] > _AUDIT_TTL:
                 del _audited_pages[key]
-        missing = [page for page in pages if (citation.sha, page) not in _audited_pages]
-        if missing:
-            for page, audit in _run_audit(citation, missing[:12]).items():
-                _audited_pages[(citation.sha, page)] = (now, audit)
-            while len(_audited_pages) > 32:
-                _audited_pages.popitem(last=False)
         return {page: _audited_pages[(citation.sha, page)][1] for page in pages
                 if (citation.sha, page) in _audited_pages}
+
+
+def _get_audits(citation, pages):
+    # The caller returns all DB connections before bounded native work.
+    # A hot page remains available even when another page is being audited.
+    cached = _cached_audits(citation, pages)
+    if len(cached) == len(pages) or not _audit_slot.acquire(blocking=False):
+        return cached
+    try:
+        cached = _cached_audits(citation, pages)
+        missing = [page for page in pages if page not in cached]
+        if missing:
+            fresh = _run_audit(citation, missing[:12])
+            with _audit_cache_lock:
+                now = time.monotonic()
+                for page, audit in fresh.items():
+                    _audited_pages[(citation.sha, page)] = (now, audit)
+                while len(_audited_pages) > 32:
+                    _audited_pages.popitem(last=False)
+            cached.update(fresh)
+        return cached
     except (subprocess.SubprocessError, ValueError, OSError, KeyError, TypeError):
-        return {}
+        return cached
     finally:
         _audit_slot.release()
 
@@ -402,12 +432,24 @@ def location_bbox(region, geometry):
     return page_image_bbox(region, frame)[0]
 
 
-def citation_location(citation):
+def citation_location(citation, *, geometry_only=False):
     """Return display coordinates and a conservative warning."""
     if not citation:
         return {'suggest_review': citation is False, 'citation_location': None}
     page_numbers = list(dict.fromkeys(r['page_no'] for r in citation.regions if r.get('page_no')))
-    audits = _get_audits(citation, page_numbers)
+    audits = _cached_audits(citation, page_numbers) if geometry_only else _get_audits(citation, page_numbers)
+    geometries = {page: audit.get('geometry') for page, audit in audits.items()}
+    if geometry_only:
+        # Interactive preview uses only the independently SHA-verified page
+        # frame. It never waits for the glyph audit slot or requires a
+        # successful text audit to display an authorized IR rectangle.
+        missing = [page for page in page_numbers if not geometries.get(page)]
+        if missing:
+            try:
+                geometries.update({page: value['geometry'] for page, value in
+                                   _run_pdf_check(citation, missing[:12], geometry_only=True).items()})
+            except (subprocess.SubprocessError, ValueError, OSError, KeyError, TypeError):
+                pass
     pages = {}
     complete = trusted = True
     for region in citation.regions:
@@ -416,14 +458,18 @@ def citation_location(citation):
             complete = trusted = False
             continue
         audit = audits.get(page_no, {})
-        geometry = audit.get('geometry')
+        geometry = geometries.get(page_no)
         page = pages.setdefault(page_no, {'page_no': page_no, 'boxes': [], 'complete': True,
-                                          'geometry': geometry})
+                                          'geometry': geometry, 'roles': []})
+        role = region.get('role', 'citation')
+        for contribution in region.get('roles', [role]):
+            if contribution not in page['roles']:
+                page['roles'].append(contribution)
         box = location_bbox(region, geometry)
         if box is None:
             complete = page['complete'] = False
         elif not any(b['bbox'] == box for b in page['boxes']):
-            page['boxes'].append({'bbox': box, 'role': region.get('role', 'citation')})
+            page['boxes'].append({'bbox': box, 'role': role})
         unique, exact = match_visible(audit, citation.text, region)
         safe = page_decision({**audit, 'unique_position': unique, 'exact_text': exact,
                               'table_provenance': region['kind'] == 'block' and not citation.recognition})
@@ -440,7 +486,7 @@ def original_meta(citation):
             'original_name': citation.original_name or citation.title,
             'content_type': 'application/pdf', 'preview_supported': 'pdf',
             'etag': citation.sha, 'content_length': citation.path.stat().st_size,
-            **citation_location(citation)}
+            **citation_location(citation, geometry_only=True)}
 
 
 def original_download(citation):

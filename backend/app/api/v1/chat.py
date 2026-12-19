@@ -3906,19 +3906,19 @@ def api_download_chat_knowledge_source(
 
 @router.get("/sessions/{session_id}/messages/{message_id}/knowledge-sources/{source_ref}/citation-location")
 def api_chat_knowledge_citation_location(session_id: str, message_id: str, source_ref: str,
-                                         current_user: CurrentUser = Depends(get_current_user_short)):
+                                         current_user: CurrentUser = Depends(get_current_user_short), geometry_only: bool = False):
     from app.services.citation_location_service import prepare_for_view, citation_location
     with get_conn() as conn:
         resolved = _resolve_chat_message_knowledge_source_or_404(
             conn, session_id=session_id, message_id=message_id, source_ref=source_ref, current_user=current_user)
         citation = prepare_for_view(conn, resolved.citation_pointer or {}, current_user, resolved=resolved)
         conn.rollback()
-    return citation_location(citation)
+    return citation_location(citation, geometry_only=geometry_only)
 
 
 @router.get("/sessions/{session_id}/messages/{message_id}/controlled-publications/{publication_hash}/sources/{source_ref}/{action}")
 def api_controlled_citation_original(session_id: str, message_id: str, publication_hash: str, source_ref: str, action: Literal["meta", "download", "citation-location"],
-                                  current_user: CurrentUser = Depends(get_current_user_short)):
+                                  current_user: CurrentUser = Depends(get_current_user_short), geometry_only: bool = False):
     from app.services.citation_location_service import prepare_for_view, original_meta, original_download, citation_location
     with get_conn() as conn:
         _require_session_owner(conn, session_id, current_user.user_id)
@@ -3932,13 +3932,13 @@ def api_controlled_citation_original(session_id: str, message_id: str, publicati
         citation = prepare_for_view(conn, {**doc, **excerpt}, current_user)
         conn.rollback()
     if action == "citation-location":
-        return citation_location(citation)
+        return citation_location(citation, geometry_only=geometry_only)
     return original_meta(citation) if action == "meta" else original_download(citation)
 
 
 @router.get("/sessions/{session_id}/messages/{message_id}/document-sources/{source_key}/{action}")
 def api_document_citation_original(session_id: str, message_id: str, source_key: str, action: Literal["meta", "download", "citation-location"],
-                                  current_user: CurrentUser = Depends(get_current_user_short)):
+                                  current_user: CurrentUser = Depends(get_current_user_short), geometry_only: bool = False):
     from app.services.citation_location_service import prepare_for_view, original_meta, original_download, citation_location
     with get_conn() as conn:
         _require_session_owner(conn, session_id, current_user.user_id)
@@ -3958,7 +3958,7 @@ def api_document_citation_original(session_id: str, message_id: str, source_key:
                                             current_user, structural_source=True)
         conn.rollback()
     if action == "citation-location":
-        return citation_location(citation)
+        return citation_location(citation, geometry_only=geometry_only)
     return original_meta(citation) if action == "meta" else original_download(citation)
 
 
@@ -4287,7 +4287,7 @@ def _validated_source_qa_unit(conn, session_id, turn_id, source_id, current_user
     from app.services.source_qa_service import load_turn, revalidate_for_view
     from app.services.source_qa_contract import object_value
     _require_session_owner(conn, session_id, current_user.user_id)
-    turn, frozen = load_turn(turn_id)
+    turn, frozen = load_turn(turn_id, conn=conn)
     if turn["chat_session_id"] != session_id or frozen["actor_user_id"] != current_user.user_id:
         raise HTTPException(404, "source_qa_source_missing")
     state = object_value(turn["dispatch_context_json"]).get("source_qa_execution", {})
@@ -4319,14 +4319,14 @@ def api_source_qa_source(session_id: str, turn_id: str, source_id: str,
 
 @router.get("/sessions/{session_id}/source-qa/{turn_id}/sources/{source_id}/{action}")
 def api_source_qa_citation_original(session_id: str, turn_id: str, source_id: str, action: Literal["meta", "download", "citation-location"],
-                                  current_user: CurrentUser = Depends(get_current_user_short)):
+                                  current_user: CurrentUser = Depends(get_current_user_short), geometry_only: bool = False):
     from app.services.citation_location_service import prepare_for_view, original_meta, original_download, citation_location
     with get_conn() as conn:
         source = _validated_source_qa_unit(conn, session_id, turn_id, source_id, current_user)
         citation = prepare_for_view(conn, source, current_user)
         conn.rollback()
     if action == "citation-location":
-        return citation_location(citation)
+        return citation_location(citation, geometry_only=geometry_only)
     return original_meta(citation) if action == "meta" else original_download(citation)
 
 

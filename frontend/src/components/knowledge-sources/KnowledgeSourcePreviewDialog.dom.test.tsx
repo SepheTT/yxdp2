@@ -20,7 +20,7 @@ mock("next/dynamic", {__esModule:true, default: () => require("./CitationPdfCanv
 Object.defineProperty(window.HTMLCanvasElement.prototype, "getContext", {configurable:true, value: () => ({drawImage() {}})});
 
 
-const { cleanup, render, screen, fireEvent, waitFor } =
+const { act, cleanup, render, screen, fireEvent, waitFor } =
   require("@testing-library/react") as typeof import("@testing-library/react");
 const { KnowledgeSourcePreviewDialog } = require("./KnowledgeSourcePreviewDialog") as typeof import("./KnowledgeSourcePreviewDialog");
 const { setAuthToken } = require("@/lib/api") as typeof import("@/lib/api");
@@ -47,8 +47,8 @@ const cases: {sample:string; page:number; bbox:BBox; suggest:boolean}[] = [
   {sample:"S027",page:24,bbox:[160,51,455,68],suggest:false},
   {sample:"S041",page:5,bbox:[134,98,905,114],suggest:false},
 ];
-function locationPage(page:number, boxes:{bbox:BBox;role:string}[], complete=true) {
-  return {page_no:page, geometry:{width,height,rotation:0,pdf_view:[0,0,width,height]}, boxes, complete};
+function locationPage(page:number, boxes:{bbox:BBox;role:string}[], complete=true, roles?:string[]) {
+  return {page_no:page, geometry:{width,height,rotation:0,pdf_view:[0,0,width,height]}, boxes, complete, roles};
 }
 function mockRead(pages:ReturnType<typeof locationPage>[], suggest:boolean, expectedSha=sha) {
   const requests:string[] = [];
@@ -105,6 +105,102 @@ test("two boxes on the cited page, inherited table header and fallback page", as
   assert.equal(screen.queryByTestId("source-unit-highlight"),null);
   assert.equal(requests.filter(path=>path.endsWith("/download")).length,1);
 });
+test("same-page citation and table header are both named, even for a shared box", async () => {
+  const bbox:BBox=[275,131,939,370];
+  mockRead([locationPage(14,[{bbox,role:"citation"}],true,["citation","header"])],true);
+  mount();
+  assert.ok(await screen.findByRole("button",{name:"第 14 页／引用内容、表头"}));
+  assertBox(await screen.findByTestId("source-unit-highlight"),bbox);
+});
+
+const frozenBox:BBox=[416,798,788,844];
+function frozenLocation(bbox:BBox, page=1) {
+  return {suggest_review:true,citation_location:{source_file_sha256:sha,complete:true,
+    pages:[locationPage(page,[{bbox,role:"citation"}])]}};
+}
+function pdfResponse() {
+  return new Response(new Blob([bytes],{type:"application/pdf"}),{headers:{"X-Source-File-Sha256":sha}});
+}
+
+for (const entry of [
+  {name:"ordinary chat",owner,base},
+  {name:"skill run",owner:{runtime:"skill_run",runId:"run"} as const,base:"/api/v1/skill-runs/run/knowledge-sources/ref"},
+  {name:"Source QA",owner:{runtime:"citation",path:"/chat/sessions/session/source-qa/turn/sources"} as const,
+    base:"/api/v1/chat/sessions/session/source-qa/turn/sources/ref"},
+]) {
+  test(entry.name+" first click draws frozen S064 while the automatic audit is unresolved", async () => {
+    let finishAudit!: (response:Response)=>void;
+    const audit=new Promise<Response>(resolve=>{finishAudit=resolve;});
+    const requests:string[]=[];
+    globalThis.fetch=async input=>{
+      const url=new URL(String(input));
+      requests.push(url.pathname+url.search);
+      if (url.pathname===entry.base+"/citation-location") {
+        return url.searchParams.get("geometry_only")==="true" ? Response.json(frozenLocation(frozenBox)) : audit;
+      }
+      if (url.pathname===entry.base+"/meta") {
+        return Response.json({original_name:"示例资料.pdf",preview_supported:"pdf",
+          ...(entry.owner.runtime==="citation" ? frozenLocation(frozenBox) : {})});
+      }
+      assert.equal(url.pathname,entry.base+"/download");
+      return pdfResponse();
+    };
+    render(<CitationOpen owner={entry.owner} sourceRef="ref" page={1}>查看引用</CitationOpen>);
+    try {
+      await waitFor(()=>assert.ok(requests.includes(entry.base+"/citation-location")));
+      fireEvent.click(screen.getByRole("button",{name:"查看引用"}));
+      assertBox(await screen.findByTestId("source-unit-highlight"),frozenBox);
+      assert.ok(screen.getByText("建议核对原文"));
+      assert.equal(screen.queryByText("这段摘录无法定位到原文中的唯一位置。"),null);
+      if(entry.owner.runtime!=="citation") assert.ok(requests.includes(entry.base+"/citation-location?geometry_only=true"));
+    } finally {
+      await act(async()=>finishAudit(Response.json({suggest_review:true,citation_location:null})));
+    }
+    assertBox(screen.getByTestId("source-unit-highlight"),frozenBox);
+  });
+}
+
+test("late geometry responses from a previous citation cannot replace the current reference or reopen a closed preview", async () => {
+  let finishOld!: (response:Response)=>void;
+  const old=new Promise<Response>(resolve=>{finishOld=resolve;});
+  const currentBox:BBox=[132,52,495,73];
+  const requests:string[]=[];
+  globalThis.fetch=async input=>{
+    const url=new URL(String(input));
+    requests.push(url.pathname+url.search);
+    if(url.pathname.endsWith("/meta")) return Response.json({original_name:"示例资料.pdf",preview_supported:"pdf"});
+    if(url.pathname===base+"/citation-location") return old;
+    if(url.pathname.endsWith("/citation-location")) return Response.json(frozenLocation(currentBox,2));
+    assert.ok(url.pathname.endsWith("/download"));
+    return pdfResponse();
+  };
+  const view=mount();
+  await waitFor(()=>assert.ok(requests.includes(base+"/citation-location?geometry_only=true")));
+  view.rerender(<KnowledgeSourcePreviewDialog open onOpenChange={()=>{}} owner={owner} sourceRef="next" initialPage={2}/>);
+  assertBox(await screen.findByTestId("source-unit-highlight"),currentBox);
+  await act(async()=>finishOld(Response.json(frozenLocation(frozenBox))));
+  assertBox(screen.getByTestId("source-unit-highlight"),currentBox);
+  assert.ok(!requests.includes(base+"/download"));
+  view.rerender(<KnowledgeSourcePreviewDialog open={false} onOpenChange={()=>{}} owner={owner} sourceRef="next" initialPage={2}/>);
+  assert.equal(screen.queryByTestId("source-unit-highlight"),null);
+  // Unmount a dialog with a fresh, unresolved request before it arrives.
+  let finishClosed!: (response:Response)=>void;
+  const closed=new Promise<Response>(resolve=>{finishClosed=resolve;});
+  globalThis.fetch=async input=>{
+    const url=new URL(String(input));
+    if(url.pathname.endsWith("/meta")) return Response.json({original_name:"示例资料.pdf",preview_supported:"pdf"});
+    requests.push(url.pathname+url.search);
+    if(url.pathname.endsWith("/citation-location")) return closed;
+    return pdfResponse();
+  };
+  const closing=render(<KnowledgeSourcePreviewDialog open onOpenChange={()=>{}} owner={owner} sourceRef="closed" initialPage={1}/>);
+  await waitFor(()=>assert.ok(requests.some(url=>url.endsWith("/closed/citation-location?geometry_only=true"))));
+  closing.unmount();
+  await act(async()=>finishClosed(Response.json(frozenLocation(frozenBox))));
+  assert.equal(screen.queryByTestId("source-unit-highlight"),null);
+  assert.ok(!requests.some(url=>url.endsWith("/closed/download")));
+});
+
 test("proven electronic citations have no notice; unknown citations retain it and do not download", async () => {
   for(const page of [24,5]) {
     const requests=mockRead([locationPage(page,[])],false);

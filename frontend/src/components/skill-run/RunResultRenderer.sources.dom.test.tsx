@@ -41,7 +41,7 @@ mock('@/lib/api',{...api,
   },
   getGeneralRunKnowledgeSourceDownloadUrl:(_run:string,ref:string)=>'/synthetic/general/'+ref+'/download', getSkillRunKnowledgeSourceDownloadUrl:(_run:string,ref:string)=>'/synthetic/skill/'+ref+'/download', userHeaders:()=>({}),
 });
-globalThis.fetch = async input => String(input).endsWith('/citation-location') ? Response.json({suggest_review:true,citation_location:null}) : new Response(new Blob(['synthetic PDF']));
+globalThis.fetch = async input => String(input).split('?')[0].endsWith('/citation-location') ? Response.json({suggest_review:true,citation_location:null}) : new Response(new Blob(['synthetic PDF']));
 const {render,cleanup,fireEvent,screen}=require('@testing-library/react') as typeof import('@testing-library/react');
 const {RunResultRenderer}=require('./RunResultRenderer');
 const {previewRunResultDetail}=require('./runResultDetail') as typeof import('./runResultDetail');

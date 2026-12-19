@@ -694,6 +694,8 @@ class CitationScanReadbackTests(unittest.TestCase):
         metadata = fn(*args, 'meta', current_user=self.actor)
         result = fn(*args, 'citation-location', current_user=self.actor)
         self.assertEqual(metadata['citation_location'], result['citation_location'])
+        self.assertEqual(metadata['citation_location'], fn(*args, 'citation-location', current_user=self.actor,
+                                                           geometry_only=True)['citation_location'])
         self.assertEqual(suggest_review, result['suggest_review'])
         self.assertTrue(result['citation_location']['pages'][0]['boxes'])
         file = fn(*args, 'download', current_user=self.actor)
@@ -727,6 +729,7 @@ class CitationScanReadbackTests(unittest.TestCase):
         for action in ('meta', 'download'):
             self.assert_http(404, fn, *args, action, current_user=self.actor)
         self.assertIsNone(fn(*args, 'citation-location', current_user=self.actor)['citation_location'])
+        self.assertIsNone(fn(*args, 'citation-location', current_user=self.actor, geometry_only=True)['citation_location'])
 
     def test_historical_chat_location_and_original_identity(self):
         ir_path = self.canonical_location_artifacts()
@@ -750,6 +753,7 @@ class CitationScanReadbackTests(unittest.TestCase):
         ir_path.write_bytes(old_ir)
         self.assertEqual(first, fn(*args, current_user=self.actor))
         self.assert_http(403, fn, *args, current_user=self.other)
+        self.assert_http(403, fn, *args, current_user=self.other, geometry_only=True)
         path = self.root / f"{self.context['source_file_id']}.pdf"
         data = path.read_bytes()
         path.write_bytes(data+b'corrupted')
@@ -825,6 +829,7 @@ class CitationScanReadbackTests(unittest.TestCase):
         self.assertEqual(locations[0],fn('hl-run',refs[1]['source_ref'],current_user=self.actor))
         self.assertEqual(original,self.skill_bytes('hl-run',refs[1]['source_ref']))
         self.assert_http(404,fn,'hl-run',unused,current_user=self.actor)
+        self.assert_http(404,fn,'hl-run',unused,current_user=self.actor,geometry_only=True)
 
     def test_all_three_owners_old_and_new_original_after_reparse_and_replacement(self):
         self.canonical_location_artifacts()
@@ -843,6 +848,9 @@ class CitationScanReadbackTests(unittest.TestCase):
 
         def snapshot(keys, *, suggest_review=True):
             message, chat_ref, run_id, skill_ref, turn = keys
+            previews = [chat.api_chat_knowledge_citation_location(SESSION, message, chat_ref, current_user=self.actor, geometry_only=True),
+                        skill_runs.get_run_citation_location(run_id, skill_ref, current_user=self.actor, geometry_only=True),
+                        general_tasks.get_run_citation_location(run_id, skill_ref, current_user=self.actor, geometry_only=True)]
             chat_location = chat.api_chat_knowledge_citation_location(SESSION, message, chat_ref, current_user=self.actor)
             run_location = skill_runs.get_run_citation_location(run_id, skill_ref, current_user=self.actor)
             self.assertEqual(run_location, general_tasks.get_run_citation_location(run_id, skill_ref, current_user=self.actor))
@@ -850,6 +858,8 @@ class CitationScanReadbackTests(unittest.TestCase):
             for result in (chat_location, run_location, qa_location):
                 self.assertTrue(result['citation_location']['pages'][0]['boxes'])
                 self.assertEqual(chat_location, result)
+            for preview in previews:
+                self.assertEqual(chat_location['citation_location'], preview['citation_location'])
             self.assertEqual(self.chat_bytes(message, chat_ref), self.skill_bytes(run_id, skill_ref))
             return chat_location
 

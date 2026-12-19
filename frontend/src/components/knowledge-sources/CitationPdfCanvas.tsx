@@ -88,10 +88,14 @@ export function CitationPdfCanvas({url, initialPage, location, title, onOpen}: {
   return <div className="space-y-2">
     <nav className="flex flex-wrap items-center gap-2 text-xs" aria-label="原文页码">
       <button type="button" disabled={page <= 1} onClick={() => setSelected(page - 1)}>上一页</button>
-      {location?.pages.map(item => <button key={item.page_no} type="button" aria-current={page === item.page_no ? "page" : undefined}
-        className="rounded border px-2 py-1 text-primary" onClick={() => setSelected(item.page_no)}>
-        第 {item.page_no} 页{item.boxes.some(box => box.role === "header") ? "／表头" : "／引用内容"}
-      </button>)}
+      {location?.pages.map(item => {
+        const roles = item.roles ?? item.boxes.map(box => box.role);
+        const labels = [roles.includes("citation") && "引用内容", roles.includes("header") && "表头"].filter(Boolean);
+        return <button key={item.page_no} type="button" aria-current={page === item.page_no ? "page" : undefined}
+          className="rounded border px-2 py-1 text-primary" onClick={() => setSelected(item.page_no)}>
+          第 {item.page_no} 页／{labels.join("、") || "引用内容"}
+        </button>;
+      })}
       <span>{page} / {pdf.numPages}</span>
       <button type="button" disabled={page >= pdf.numPages} onClick={() => setSelected(page + 1)}>下一页</button>
     </nav>

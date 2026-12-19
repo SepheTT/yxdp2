@@ -3,9 +3,13 @@ import hashlib
 import json
 import os
 from pathlib import Path
+import subprocess
+import threading
+from concurrent.futures import ThreadPoolExecutor
 import unittest
 from unittest.mock import patch
 
+from app.services import citation_location_service as locations
 from app.services.citation_location_service import Citation, citation_location, locate_regions, match_visible, page_decision, location_bbox, _audited_pages
 from app.services.citation_text_audit import audit_page
 from app.services.text_supplement_contract import BBOX_SPACE, page_image_bbox
@@ -122,6 +126,93 @@ class CitationLocationFixturesTests(unittest.TestCase):
                 self.assertEqual(expected == 'omit', page_decision({**audit, 'unique_position': unique,
                                  'exact_text': exact, 'table_provenance': True}))
 
+    def test_omitted_scripts_at_either_end_of_literal_keep_warning(self):
+        import fitz
+
+        prefix = 'Example reference value 10'
+        end = 70 + fitz.get_text_length(prefix, fontname='helv', fontsize=12)
+        for name, x, y, expected in (
+            ('omitted superscript', end, 90, True),
+            ('omitted subscript', end, 108, True),
+            ('partly overlapping superscript', end, 94, True),
+            ('omitted leading superscript', 64, 90, True),
+            ('omitted interior superscript', 110, 90, True),
+            ('no script', end, None, False),
+        ):
+            with self.subTest(case=name), fitz.open() as pdf:
+                page = pdf.new_page()
+                page.insert_text((70, 100), prefix, fontsize=12)
+                if y is not None:
+                    page.insert_text((x, y), '2', fontsize=8)
+                page.insert_text((70, 200), 'Independent text', fontsize=12)
+                with fitz.open(stream=pdf.tobytes(), filetype='pdf') as reopened:
+                    audit = audit_page(reopened, 1)
+                region = {'kind': 'block', 'page_no': 1, 'bbox_space': 'mineru_normalized_1000',
+                          'bbox': [110, 90, 390, 145]}
+                citation = Citation('doc', 'parse', 'projection', Path('/unused.pdf'), 'fixture',
+                                    'Title', prefix, (region,))
+                with patch.object(locations, '_get_audits', return_value={1: audit}):
+                    result = citation_location(citation)
+                self.assertEqual(expected, result['suggest_review'])
+                self.assertTrue(result['citation_location']['pages'][0]['boxes'])
+
+    def test_frozen_scan_click_keeps_box_during_audit_and_after_failure(self):
+        root = os.environ.get('CITATION_R1_DIR')
+        if not root:
+            self.skipTest('set CITATION_R1_DIR for original frozen scan concurrency checks')
+        samples = {s['id']: s for s in json.loads((Path(root) / 'samples.json').read_text())}
+
+        def frozen_citation(sample_id):
+            case = next(c for c in FIXTURE['cases'] if c['sample_id'] == sample_id)
+            sample = samples[sample_id]
+            path = Path(sample['source_path'])
+            self.assertEqual(case['source_sha256'], hashlib.sha256(path.read_bytes()).hexdigest())
+            block = case['block']
+            return Citation(sample['doc_id'], case['parse_run_id'], sample['projection_id'], path,
+                            case['source_sha256'], sample_id, block['text'], ({**block, 'kind': 'block'},))
+
+        scan, other = frozen_citation('S064'), frozen_citation('S071')
+        expected = [{'bbox': [416, 798, 788, 844], 'role': 'citation'}]
+        actual_audit = locations._run_audit
+        _audited_pages.clear()
+        self.addCleanup(_audited_pages.clear)
+
+        for audited, fails in ((scan, False), (other, False), (other, True)):
+            with self.subTest(audited=audited.title, fails=fails):
+                _audited_pages.pop((audited.sha, audited.regions[0]['page_no']), None)
+                started, release = threading.Event(), threading.Event()
+
+                def blocked_audit(citation, pages):
+                    started.set()
+                    if not release.wait(10):
+                        raise AssertionError('audit gate was not released')
+                    if fails:
+                        raise subprocess.TimeoutExpired('audit', 4)
+                    return actual_audit(citation, pages)
+
+                with patch.object(locations, '_run_audit', side_effect=blocked_audit), ThreadPoolExecutor() as executor:
+                    pending = executor.submit(citation_location, audited)
+                    try:
+                        self.assertTrue(started.wait(3))
+                        meta = locations.original_meta(scan)
+                        self.assertTrue(meta['suggest_review'])
+                        self.assertEqual(expected, meta['citation_location']['pages'][0]['boxes'])
+                        self.assertEqual(scan.sha, meta['citation_location']['source_file_sha256'])
+                        click = citation_location(scan, geometry_only=True)
+                        self.assertEqual(meta['citation_location'], click['citation_location'])
+                        if audited is other:
+                            hot = citation_location(scan)
+                            self.assertEqual(expected, hot['citation_location']['pages'][0]['boxes'])
+                        # No-slot automatic requests still fail conservatively.
+                        self.assertTrue(citation_location(audited)['suggest_review'])
+                    finally:
+                        release.set()
+                    self.assertTrue(pending.result(timeout=8)['suggest_review'])
+                if fails:
+                    result = locations.original_meta(other)
+                    self.assertTrue(result['suggest_review'])
+                    self.assertEqual([132, 52, 495, 73], result['citation_location']['pages'][0]['boxes'][0]['bbox'])
+
     def test_cross_table_continuation_covers_inherited_header_fragments(self):
         from backend.tests.unit.test_document_table_continuation_projection import fixture, table, v3
         from app.services.document_retrieval_projection_service import rebuild_v3_evidence_text
@@ -142,6 +233,15 @@ class CitationLocationFixturesTests(unittest.TestCase):
                 self.assertEqual({(3, tuple(base_box)), (page, tuple(next_box))},
                                  {(r['page_no'], tuple(r['bbox'])) for r in regions})
                 self.assertEqual(2, len(regions))
+                if page == 3:
+                    geometry = {'width': 600, 'height': 800, 'rotation': 0, 'cropbox': [0, 0, 600, 800],
+                                'cropbox_size': [600, 800]}
+                    citation = Citation('doc', 'parse', 'projection', Path('/unused.pdf'), 'fixture',
+                                        'Title', chunk['evidence_text'], regions)
+                    with patch.object(locations, '_get_audits', return_value={3: {'geometry': geometry}}):
+                        located = citation_location(citation)['citation_location']['pages'][0]
+                    self.assertEqual({'citation', 'header'}, set(located['roles']))
+                    self.assertEqual(2, len(located['boxes']))
 
     def test_unproven_geometry_keeps_page_and_warning(self):
         region = {'kind': 'block', 'page_no': 1, 'bbox_space': 'mineru_normalized_1000',
@@ -151,7 +251,7 @@ class CitationLocationFixturesTests(unittest.TestCase):
         with patch('app.services.citation_location_service._get_audits', return_value={}):
             result = citation_location(citation)
         self.assertTrue(result['suggest_review'])
-        self.assertEqual([{'page_no': 1, 'boxes': [], 'complete': False, 'geometry': None}],
+        self.assertEqual([{'page_no': 1, 'boxes': [], 'complete': False, 'geometry': None, 'roles': ['citation']}],
                          result['citation_location']['pages'])
         geometry = {'width': 300, 'height': 600, 'rotation': 90,
                     'cropbox': [0, 0, 600, 300], 'cropbox_size': [600, 300]}

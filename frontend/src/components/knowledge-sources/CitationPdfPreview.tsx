@@ -31,7 +31,8 @@ export function CitationPdfPreview({owner, sourceRef, title, initialPage, meta}:
       }
       const locationResult = metadata as KnowledgeSourceMeta & CitationLocation;
       const result = locationResult.citation_location !== undefined
-        ? locationResult : await fetchCitationLocation(owner, sourceRef).catch(() => null);
+        ? locationResult : await fetchCitationLocation(owner, sourceRef, true).catch(() => null);
+      if (!active) return;
       const response = await fetch(url, {headers: userHeaders(), cache: "no-store", signal: abort.signal});
       if (!response.ok) throw new Error("原文暂不可查看");
       const file = await response.blob();

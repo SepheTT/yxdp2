@@ -44,7 +44,7 @@ require.cache[apiId] = {id: apiId, filename: apiId, loaded: true, exports: {...a
 }} as never;
 globalThis.fetch = (async (url: string, init: RequestInit) => {
   assert.deepEqual(init.headers, {'X-User-Id': 'synthetic'});
-  if (url === 'http://localhost/kb/citation-location') return Response.json({suggest_review:true,citation_location:null});
+  if (url.split('?')[0] === 'http://localhost/kb/citation-location') return Response.json({suggest_review:true,citation_location:null});
   assert.equal(url, 'http://localhost/kb/download');
   return new Response(new Blob(['synthetic PDF'], {type:'application/pdf'}));
 }) as never;

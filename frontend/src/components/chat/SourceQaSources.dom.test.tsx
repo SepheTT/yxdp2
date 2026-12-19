@@ -60,7 +60,7 @@ async function main() {
   globalThis.fetch = async input => {
     const url = String(input);
     exactRequests.push(url);
-    if (url.endsWith(exactBase + "/citation-location")) return Response.json({suggest_review:true,citation_location:null});
+    if (url.split("?")[0].endsWith(exactBase + "/citation-location")) return Response.json({suggest_review:true,citation_location:null});
     if (url.endsWith(exactBase + "/meta")) return Response.json({preview_supported:"pdf",original_name:"合成指南.pdf"});
     if (url.endsWith(exactBase + "/download")) return new Response(new Blob(["synthetic PDF"]));
     assert.ok(url.endsWith(exactBase));
@@ -197,7 +197,7 @@ async function main() {
   cleanup();
   let sent = 0;
   globalThis.fetch = async input => {
-    if (String(input).endsWith("/citation-location")) return Response.json({suggest_review:true,citation_location:null});
+    if (String(input).split("?")[0].endsWith("/citation-location")) return Response.json({suggest_review:true,citation_location:null});
     sent++; return new Response(JSON.stringify({title:"原文",locator:"段落三",text:"精确原文\n后续条件"}), {status:200});
   };
   const value={version:"source-qa/v2",turn_id:"t",status:"success",completeness:"partial",question:"原问题",scope:{doc_ids:["d"]},sources:{S1:{title:"原文",locator:"段落三",recognition_notice:"程序识别；人工核验状态未确认"}}};
