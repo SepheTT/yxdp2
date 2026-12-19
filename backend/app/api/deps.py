@@ -281,6 +281,18 @@ def get_current_user(
         raise
 
 
+def get_current_user_short(
+    authorization: Optional[str] = Header(None),
+    x_user_id: Optional[str] = Header(None, alias="X-User-Id"),
+) -> CurrentUser:
+    """Authenticate readback requests without reserving a connection during PDF work."""
+    from psycopg.rows import dict_row
+
+    with get_pool().connection() as conn:
+        conn.row_factory = dict_row
+        return get_current_user(authorization, x_user_id, conn)
+
+
 # ── Role-based access control (PR2) ────────────────────────────────
 
 ROLE_HIERARCHY = {"viewer": 0, "member": 1, "admin": 2}

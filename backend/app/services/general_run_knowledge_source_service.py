@@ -107,6 +107,7 @@ class ResolvedKnowledgeSource:
     file_sha256: str | None = None
     file_unit_ordinal: int | None = None
     file_unit_excerpt: str | None = None
+    citation_pointer: dict[str, Any] | None = None
 
     def to_meta(self) -> dict[str, Any]:
         """The exact public metadata shape. Seven keys, no path, no locator."""
@@ -283,15 +284,26 @@ def resolve_live_knowledge_source_pointer(
              FROM kb_documents WHERE doc_id = %s""",
         (document_id,),
     )
-    if not doc_row or str(doc_row.get("doc_id") or "") != document_id:
+    if not doc_row or str(doc_row.get("doc_id") or "") != document_id or not doc_row.get("source_file_id"):
         raise ValueError(ERR_SOURCE_UNAVAILABLE)
 
     _require_live_locator(
         conn, document_id=document_id, source=source, doc_row=doc_row
     )
 
-    file_row = _require_backing_file(conn, doc_row=doc_row)
-    file_path = _require_local_file(file_row)
+    if source.get("parse_run_id"):
+        file_row, file_path = resolve_parse_original(
+            conn, document_id=document_id, parse_run_id=source["parse_run_id"]
+        )
+        if file_row["file_id"] != doc_row.get("source_file_id"):
+            from app.services.object_access_policy import check_object_read_access
+            if check_object_read_access(conn, table_name="files", id_column="file_id",
+                                        id_value=file_row["file_id"], user_id=user_id,
+                                        role="admin" if is_admin else "viewer"):
+                raise ValueError(ERR_SOURCE_ACCESS_DENIED)
+    else:
+        file_row = _require_backing_file(conn, doc_row=doc_row)
+        file_path = _require_local_file(file_row)
 
     original_name = _display_name(file_row, doc_row)
     content_type = (
@@ -315,6 +327,7 @@ def resolve_live_knowledge_source_pointer(
         file_path=file_path,
         file_id=str(file_row.get("file_id") or "").strip() or None,
         file_sha256=str(file_row.get("file_sha256") or "").strip() or None,
+        citation_pointer=dict(source),
     )
 
 
@@ -593,6 +606,30 @@ def _require_backing_file(conn, *, doc_row: dict[str, Any]) -> dict[str, Any]:
     if str(file_row.get("lifecycle_status") or "") != "active":
         raise ValueError(ERR_SOURCE_UNAVAILABLE)
     return file_row
+
+
+def resolve_parse_original(conn, *, document_id: str, parse_run_id: str):
+    """Resolve the immutable original of an already authorized canonical pair."""
+    run = fetch_one(conn, """SELECT source_file_id, source_file_sha256, document_ir_hash
+        FROM document_parse_runs WHERE parse_run_id=%s AND source_document_id=%s
+        AND parse_status='success'""", (parse_run_id, document_id))
+    if not run or not run.get("document_ir_hash"):
+        raise ValueError(ERR_SOURCE_UNAVAILABLE)
+    row = _require_backing_file(conn, doc_row=run)
+    expected = str(run.get("source_file_sha256") or "").removeprefix("sha256:")
+    if not expected or str(row.get("file_sha256") or "").removeprefix("sha256:") != expected:
+        raise ValueError(ERR_SOURCE_UNAVAILABLE)
+    path = _require_local_file(row)
+    try:
+        with path.open("rb") as stream:
+            digest = hashlib.sha256()
+            for data in iter(lambda: stream.read(1024 * 1024), b""):
+                digest.update(data)
+        if digest.hexdigest() != expected:
+            raise ValueError(ERR_SOURCE_UNAVAILABLE)
+    except OSError as exc:
+        raise ValueError(ERR_SOURCE_UNAVAILABLE) from exc
+    return row, path
 
 
 def _require_local_file(file_row: dict[str, Any]) -> Path:

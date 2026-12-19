@@ -1,4 +1,6 @@
 import React, { useState } from "react";
+import { CitationReviewNotice } from "@/components/knowledge-sources/CitationReviewNotice";
+
 import {CheckCompletion} from "./CheckCompletion";
 import type {CheckCompletionValue} from "@/lib/check-result-completion";
 import { KnowledgeSourcePreviewDialog } from "@/components/knowledge-sources/KnowledgeSourcePreviewDialog";
@@ -59,7 +61,8 @@ export function DocumentSectionResult({ value }: { value: unknown }) {
             const ref = basis.source_ref;
             const label = `《${name}》第${String(page ?? "?")}页`;
             return <p key={i}>{typeof runId === "string" && typeof ref === "string" && typeof page === "number" && page > 0
-              ? <button type="button" className="text-primary underline" onClick={() => setSource({ runId, ref, page, name })}>{label}</button>
+              ? <><button type="button" className="text-primary underline" onClick={() => setSource({ runId, ref, page, name })}>{label}</button>
+                <CitationReviewNotice owner={{runtime:"skill_run", runId}} sourceRef={ref} page={page}/></>
               : label}：{String(basis.quote ?? "")}</p>;
           })}</td>
           <td className="p-2 align-top">{origins.map(o => String(o.item_key ?? "")).join(", ")}</td>

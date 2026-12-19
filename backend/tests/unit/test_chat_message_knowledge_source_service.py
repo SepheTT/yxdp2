@@ -17,6 +17,7 @@ route: it never touches that resolver or a session's document context.
 """
 from __future__ import annotations
 
+import hashlib
 import json
 import tempfile
 import unittest
@@ -34,7 +35,7 @@ _MESSAGE_ID = "msg-1"
 _DOC_ID = "doc-1"
 _FILE_ID = "file-1"
 _SOURCE_REF = "src1-abc123"
-_SHA = "b" * 64
+_SHA = hashlib.sha256(b"%PDF-1.7 fixture").hexdigest()
 _PARSE_RUN_ID = "parse-1"
 _PROJECTION_ID = "projection-1"
 _EVIDENCE_HASH = "e" * 64
@@ -88,6 +89,7 @@ class _FakeDb:
         self.docs: dict[str, dict] = {}
         self.chunks: list[dict] = []
         self.files: dict[str, dict] = {}
+        self.parses: dict[str, dict] = {}
         self.message_queries: list[tuple[str, tuple]] = []
 
     def fetch_one(self, _conn, sql: str, params=()):  # noqa: ANN001 - test double
@@ -101,6 +103,8 @@ class _FakeDb:
             return self.docs.get(params[0])
         if "FROM kb_chunks" in sql:
             return self._match_chunk(sql, params)
+        if "FROM document_parse_runs" in sql:
+            return self.parses.get(params[0]) if params[1] == _DOC_ID else None
         if "FROM files" in sql:
             return self.files.get(params[0])
         raise AssertionError(f"unexpected query: {sql}")
@@ -220,6 +224,7 @@ class ChatMessageKnowledgeSourceResolverTest(unittest.TestCase):
                 "evidence_text_hash": _EVIDENCE_HASH,
             }
         )
+        self.db.parses[_PARSE_RUN_ID] = {"source_file_id": _FILE_ID, "source_file_sha256": _SHA, "document_ir_hash": "ir"}
         self.db.files[_FILE_ID] = {
             "file_id": _FILE_ID,
             "original_name": "PPI 指导原则.pdf",
@@ -817,6 +822,8 @@ class ChatKnowledgeSourceEndpointTest(unittest.TestCase):
                 "/chat/sessions/{session_id}/messages/{message_id}/knowledge-sources/{source_ref}/meta": {"GET"},
                 "/chat/sessions/{session_id}/messages/{message_id}/knowledge-sources/{source_ref}/download": {"GET"},
                 "/chat/sessions/{session_id}/messages/{message_id}/document-sources/{source_key}": {"GET"},
+                "/chat/sessions/{session_id}/messages/{message_id}/document-sources/{source_key}/{action}": {"GET"},
+                "/chat/sessions/{session_id}/messages/{message_id}/knowledge-sources/{source_ref}/citation-location": {"GET"},
             },
         )
 

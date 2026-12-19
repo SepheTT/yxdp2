@@ -193,10 +193,12 @@ function RunResultContent({ detail, inlineReviews, sourceOwner, runPurpose, head
   // render must not hide independently stored, still-valid sources.
   const sources = <>
       {!composite && !runnerReport && !patientReport && !documentSections && <EvidenceFloorPanel value={evidenceFloor}
-        compact={!!authorView?.evidence_review?.length} body={reportMarkdown} />}
+        compact={!!authorView?.evidence_review?.length} body={reportMarkdown}
+        owner={sourceOwner === undefined ? skillRunKnowledgeSourceOwner(detail.run_id) : sourceOwner} />}
 
       {labelSources ? <>
         <AnswerSources grounding={detail.knowledge_grounding}
+          owner={sourceOwner === undefined ? skillRunKnowledgeSourceOwner(detail.run_id) : sourceOwner}
           onOpenSource={ref => setSelectedSource({runId: sourceRunId, ref})} />
         {selectedLabel && selectedRef ? <SourcePanel id={selectedRef}
           source={{...sourceRefs[selectedRef], refs:selectedLabel.sources.map(source => source.source_ref)}}
@@ -205,7 +207,7 @@ function RunResultContent({ detail, inlineReviews, sourceOwner, runPurpose, head
           onOpenChange={open => {if (!open) setSelectedSource(null);}}
           owner={sourceOwner === undefined ? skillRunKnowledgeSourceOwner(detail.run_id) : sourceOwner}
           sourceRef={selected && !selectedLabel ? selectedRef : null}
-          initialPage={selected?.page_no} docTitle={selected?.document_name} />
+          initialPage={selected?.page_no} docTitle={selected?.document_name} excerpt={selected?.excerpt} />
       </> : <AnswerSourcesWithPreview
         grounding={detail.knowledge_grounding}
         owner={sourceOwner === undefined ? skillRunKnowledgeSourceOwner(detail.run_id) : sourceOwner}

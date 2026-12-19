@@ -23,6 +23,7 @@ export function AnswerSourcesWithPreview({
     <>
       <AnswerSources
         grounding={grounding}
+        owner={owner}
         onOpenSource={owner ? (ref) => setSelectedRef(ref) : undefined}
       />
       <KnowledgeSourcePreviewDialog
@@ -33,7 +34,7 @@ export function AnswerSourcesWithPreview({
         owner={owner}
         sourceRef={selectedRef}
         initialPage={selected?.page_no}
-        docTitle={selected?.document_name}
+        docTitle={selected?.document_name} excerpt={selected?.excerpt}
       />
     </>
   );

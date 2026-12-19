@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import { resultAttention, attentionGroups, readerAttentionLines } from "./resultAttention";
 import { resultExcerptMarkdown, resultTextList } from "@/lib/result-markdown";
 import { markdownExcerptText } from "@/lib/markdown-utils";
@@ -11,7 +11,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
 import { downloadBlob, wrapWordHtml } from "@/lib/artifact-export";
-import { SourceGroupPanel, SourcePanel, sourceLabel, withLocatedQuotes } from "./SourcePanel";
+import { KnowledgeRefNotice, SourceGroupPanel, SourcePanel, sourceLabel, withLocatedQuotes } from "./SourcePanel";
 import { AuthorResultBody, authorBodyWordHtml } from "./AuthorResultBody";
 import { AdminTechnicalDetails } from "@/components/shared/AdminTechnicalDetails";
 import type { PacketResultSummary } from "@/components/skill-run/packet-result-model";
@@ -24,13 +24,13 @@ function when(at: string) {
   return Number.isNaN(date.getTime()) ? at : date.toLocaleString("zh-CN", { hour12: false });
 }
 
-function SourceChips({ ids, refs, selected, onSelect }: { ids: string[]; refs: Record<string, ResultSource>; selected: string | null; onSelect: (id: string) => void }) {
+function SourceChips({ ids, refs, selected, onSelect, runId }: { runId?: string; ids: string[]; refs: Record<string, ResultSource>; selected: string | null; onSelect: (id: string) => void }) {
   if (!ids.length) return null;
   return <span className="ml-1 inline-flex min-w-0 max-w-full flex-wrap gap-1 align-baseline">
-    {ids.map(id => <button key={id} type="button" data-author-citation onClick={() => onSelect(id)} aria-pressed={selected === id}
+    {ids.map(id => <React.Fragment key={id}><button type="button" data-author-citation onClick={() => onSelect(id)} aria-pressed={selected === id}
       title={sourceLabel(refs[id], id, refs)} aria-label={sourceLabel(refs[id], id, refs)}
       className={`inline-flex h-7 min-w-7 items-center justify-center rounded-full border px-2 text-sm font-medium ${selected === id ? "border-primary bg-primary text-primary-foreground" : "border-faint bg-secondary text-primary hover:border-primary"}`}>
-      {sourceLabel(refs[id], id, refs)}</button>)}
+      {sourceLabel(refs[id], id, refs)}</button><KnowledgeRefNotice source={refs[id]} runId={runId}/></React.Fragment>)}
   </span>;
 }
 
@@ -408,10 +408,10 @@ export function AuthorResult({ runId, view, onChange, showExport = true, warning
               <td className="p-2">
                 {row.coverage_note && <p>{row.coverage_note}</p>}
                 {row.citation_notes?.map(note => <p key={note} className="text-muted-foreground">{note}</p>)}
-                <SourceChips ids={ids.slice(0, VISIBLE_ROW_SOURCES)} refs={view.refs} selected={selected} onSelect={setSelected} />
+                <SourceChips runId={runId} ids={ids.slice(0, VISIBLE_ROW_SOURCES)} refs={view.refs} selected={selected} onSelect={setSelected} />
                 {ids.length > VISIBLE_ROW_SOURCES && <details className="mt-1">
                   <summary className="cursor-pointer text-primary">查看其余 {ids.length - VISIBLE_ROW_SOURCES} 条出处</summary>
-                  <SourceChips ids={ids.slice(VISIBLE_ROW_SOURCES)} refs={view.refs} selected={selected} onSelect={setSelected} />
+                  <SourceChips runId={runId} ids={ids.slice(VISIBLE_ROW_SOURCES)} refs={view.refs} selected={selected} onSelect={setSelected} />
                 </details>}
               </td>
             </tr>;
@@ -429,13 +429,13 @@ export function AuthorResult({ runId, view, onChange, showExport = true, warning
         if (!hasValue && !field.unverified && editing?.path !== path) return null;
         return <section key={field.key} className="group space-y-1">
           <div className="flex items-center gap-2"><h3 className="text-base font-semibold">{field.label}</h3>
-            {field.type === "choice" && <SourceChips ids={field.sources.filter(id => view.refs[id])} refs={view.refs} selected={selected} onSelect={setSelected} />}
+            {field.type === "choice" && <SourceChips runId={runId} ids={field.sources.filter(id => view.refs[id])} refs={view.refs} selected={selected} onSelect={setSelected} />}
             {editable && editing?.path !== path ? <button type="button" className="text-xs text-primary underline opacity-0 group-hover:opacity-100 group-focus-within:opacity-100" onClick={() =>
               setEditing({ path, value: list ? [...list] : field.multi ? [...value] : value[0] || "", textList: !!list, reason: "" })}>
               {field.type === "choice" ? "修改此项" : "修改此段"}</button> : null}</div>
           {editing?.path === path ? editor(path, field.type === "choice" ? field.options : undefined, field.multi) : hasValue && (field.type === "choice"
             ? <div className="flex flex-wrap gap-1">{value.map(v => <Badge key={v} variant="outline">{v}</Badge>)}</div>
-            : <AuthorResultBody text={body} refs={view.refs} fallbackSources={field.sources}
+            : <AuthorResultBody runId={runId} text={body} refs={view.refs} fallbackSources={field.sources}
                 selected={group.join(",")} onSelect={setGroup} oneSourcePerBlock cleanRecordWrappers={!field.edit} />)}
           {field.unverified ? <p id={field === referenceField ? attentionId : undefined} tabIndex={field === referenceField ? -1 : undefined}
             className="scroll-mt-4 text-xs text-warning-fg">待核</p> : null}
@@ -452,7 +452,7 @@ export function AuthorResult({ runId, view, onChange, showExport = true, warning
             {editable && editing?.path !== path ? <button type="button" className="shrink-0 text-xs text-primary underline opacity-0 group-hover:opacity-100 group-focus-within:opacity-100" onClick={() =>
               setEditing({ path, value: section.text, reason: "" })}>修改此段</button> : null}</div>
           {editing?.path === path ? editor(path) : <div className="prose prose-sm max-w-none break-words text-[15px] leading-8 dark:prose-invert [&_p]:whitespace-pre-wrap [&_pre]:overflow-x-auto">
-            <AuthorResultBody text={sectionBody(section)} refs={sourceRefs} fallbackSources={section.sources} writing={writing}
+            <AuthorResultBody runId={runId} text={sectionBody(section)} refs={sourceRefs} fallbackSources={section.sources} writing={writing}
               floor={!!view.evidence_review && !section.edit}
               selected={group.join(",")} onSelect={setGroup} oneSourcePerBlock={!writing && !section.edit} />
           </div>}
@@ -474,7 +474,7 @@ export function AuthorResult({ runId, view, onChange, showExport = true, warning
       {view.supplementary_notes?.length ? <section aria-label="补充说明" className="space-y-2">
         <h2 className="text-base font-semibold">补充说明</h2>
         <ul className="list-disc space-y-1 pl-5 text-sm">{view.supplementary_notes.map((note, i) =>
-          <li key={i}><AuthorResultBody text={note} refs={sourceRefs} selected={group.join(",")} onSelect={setGroup}
+          <li key={i}><AuthorResultBody runId={runId} text={note} refs={sourceRefs} selected={group.join(",")} onSelect={setGroup}
             oneSourcePerBlock reportFactIds /></li>)}</ul>
       </section> : null}
       {view.show === "problems_only" && view.kind === "row" ? <p className="border-t border-faint pt-3 text-xs text-muted-foreground">按作者设定只写有问题的方面。</p> : null}

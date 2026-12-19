@@ -65,6 +65,10 @@ const MAX_EXCERPTS_PER_DOCUMENT = 2;
 export const REFERENCE_FILE_LOCATOR_LABEL = "参考文件（未定位页码）";
 export const UNKNOWN_PAGE_LOCATOR_LABEL = "未标注页码";
 
+export function formatKnowledgeExcerpt(excerpt: string): string {
+  return excerpt.replace(/^\s*-[ \t]+(?=\S)(?![.．]?\p{Decimal_Number})/u, "");
+}
+
 function isRecord(value: unknown): value is Record<string, unknown> {
   return Boolean(value) && typeof value === "object" && !Array.isArray(value);
 }
