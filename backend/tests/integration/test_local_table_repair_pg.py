@@ -35,7 +35,7 @@ from app.services import document_retrieval_projection_service as projections
 from app.services.document_distillation_scope import canonical_hash, sha256_uri
 from app.services.document_ir_repository_service import load_document_ir
 from app.services.document_parse_orchestrator_service import replay_mineru_payload
-from app.services.document_parser_self_description import PARSER_SELF_DESCRIPTION_POLICY, PARSER_SELF_DESCRIPTION_REASON
+from app.services.document_non_body_policy import NON_BODY_POLICY
 from app.services.kb_service import KB_INGEST_QUEUE_NAME
 
 
@@ -201,7 +201,9 @@ class LocalTableRepairPgTests(unittest.TestCase):
         self.assertEqual(status.json()["data"]["projection_rule_replay"], replay)
         self.assertNotIn("parser_self_description_policy", replay["base_rules"]["chunk_policy"])
         self.assertEqual(replay["current_rules"]["chunk_policy"]["parser_self_description_policy"],
-                         PARSER_SELF_DESCRIPTION_POLICY)
-        self.assertEqual(replay["excluded_evidence_count"], 1)
+                         NON_BODY_POLICY)
+        # The source contains an authored literal [QR Code] in a body block.
+        # New rules must retain it through both repair and rule replay.
+        self.assertEqual(replay["excluded_evidence_count"], 0)
         self.assertEqual(replay["added_evidence_count"], 0)
-        self.assertEqual(replay["excluded_evidence_by_reason"], {PARSER_SELF_DESCRIPTION_REASON: 1})
+        self.assertEqual(replay["excluded_evidence_by_reason"], {})
