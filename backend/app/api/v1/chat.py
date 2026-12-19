@@ -3631,6 +3631,8 @@ def _validated_controlled_publications(conn, session_id, message_id, current_use
             },
         }
         guarded = validate_controlled_excerpt_result_for_commit(synthetic, context=context)
+        # Showing a committed answer: it keeps opening the version it cited,
+        # even after a later activation (supplement, repair, re-projection).
         guarded = revalidate_controlled_excerpt_sources_for_commit(
             conn,
             guarded,
@@ -3640,6 +3642,7 @@ def _validated_controlled_publications(conn, session_id, message_id, current_use
                 actor_user_id=current_user.user_id,
                 session_id=session_id,
             ),
+            cited_version=True,
         )
         if (
             guarded["publication"]["status"] != STATUS_PUBLISHED

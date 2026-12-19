@@ -1686,8 +1686,14 @@ def revalidate_controlled_excerpt_sources_for_commit(
     *,
     context: dict[str, Any],
     authorization_context: Any,
+    cited_version: bool = False,
 ) -> dict[str, Any]:
-    """Re-read current source units immediately before append/SSE."""
+    """Re-read current source units immediately before append/SSE.
+
+    ``cited_version`` is only for showing an already committed publication: its
+    exact units are re-read from the previously activated version they were
+    cited from. Permission, availability and every unit comparison still apply.
+    """
 
     guarded = validate_controlled_excerpt_result_for_commit(result, context=context)
     if guarded["publication"]["status"] != STATUS_PUBLISHED:
@@ -1744,6 +1750,7 @@ def revalidate_controlled_excerpt_sources_for_commit(
                     context=scoped_context,
                     authorization_context=authorization_context,
                     excerpts=owned,
+                    cited_version=cited_version,
                     **({"evidence_status_by_source_ref": publication["evidence_status_by_source_ref"]}
                        if "evidence_status_by_source_ref" in publication else {}),
                 )
