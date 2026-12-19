@@ -455,12 +455,41 @@ class CitationScanReadbackTests(unittest.TestCase):
         self.conn.execute("UPDATE chat_messages SET artifact_json=%s WHERE message_id=%s", (json.dumps(altered), combined))
         self.assert_http(409, export, SESSION, combined, current_user=self.actor)
         self.conn.execute("UPDATE chat_messages SET artifact_json=%s WHERE message_id=%s", (json.dumps(saved), combined))
+        old_combined = response.body
+        # A later activation (supplement, repair, re-projection) supersedes A.
+        # The committed answers keep opening exactly the A text they cited.
         self.document("B", "drug", (), existing_file=self.context["source_file_id"])
-        self.assert_http(409, export, SESSION, combined, current_user=self.actor)
-        self.assert_http(409, export, SESSION, message, current_user=self.actor)
+        self.assertEqual(old_combined, export(SESSION, combined, current_user=self.actor).body)
+        self.assertEqual(a["body_markdown"], export(SESSION, message, current_user=self.actor).body.decode())
+        # A new answer is still committed only against the active version.
+        stale = publication.revalidate_controlled_excerpt_sources_for_commit(
+            self.conn, {**publication.build_controlled_excerpt_result_from_units(
+                context=ctx, selected_candidates=[self.units[0]], candidate_count=1,
+                reading_trace={**publication._new_reading_trace(), "contract_version": "document-source-reading-trace/v2",
+                               "model_call_limit": publication.NATIVE_BOUNDED_MAX_MODEL_CALLS,
+                               "model_input_token_limit": publication.NATIVE_MODEL_INPUT_TOKEN_LIMIT})},
+            context=ctx, authorization_context=AuthorizationContext(kind="user_chat", actor_user_id=OWNER, session_id=SESSION))
+        self.assertNotEqual(publication.STATUS_PUBLISHED, stale["publication"]["status"])
+        self.assertEqual("reading_version_changed", stale["retrieval_meta"]["failure_kind"])
         self.document("C", "drug", ("Replacement",))
-        self.assert_http(409, export, SESSION, combined, current_user=self.actor)
+        self.assertEqual(old_combined, export(SESSION, combined, current_user=self.actor).body)
+        self.assertEqual(a["body_markdown"], export(SESSION, message, current_user=self.actor).body.decode())
+        # Safeguards: the cited version must really have been activated, the
+        # current ACL still applies, and the cited text must be unchanged.
+        projection = self.context["retrieval_projection_id"]
+        self.conn.execute("UPDATE document_retrieval_projections SET activated_at=NULL WHERE projection_id=%s", (projection,))
         self.assert_http(409, export, SESSION, message, current_user=self.actor)
+        self.conn.execute("UPDATE document_retrieval_projections SET activated_at=%s WHERE projection_id=%s", (STAMP, projection))
+        self.conn.execute("UPDATE document_retrieval_projections SET status='failed' WHERE projection_id=%s", (projection,))
+        self.assert_http(409, export, SESSION, message, current_user=self.actor)
+        self.conn.execute("UPDATE document_retrieval_projections SET status='superseded' WHERE projection_id=%s", (projection,))
+        self.conn.execute("UPDATE kb_documents SET owner_user_id=%s WHERE doc_id='drug'", (OTHER,))
+        self.assert_http(409, export, SESSION, message, current_user=self.actor)
+        self.conn.execute("UPDATE kb_documents SET owner_user_id=%s WHERE doc_id='drug'", (OWNER,))
+        self.conn.execute("UPDATE kb_chunks SET evidence_text='Altered' WHERE kb_chunk_id=%s", (self.units[0]["chunk_id"],))
+        self.assert_http(409, export, SESSION, message, current_user=self.actor)
+        self.conn.execute("UPDATE kb_chunks SET evidence_text=%s WHERE kb_chunk_id=%s", (self.units[0]["text"], self.units[0]["chunk_id"]))
+        self.assertEqual(a["body_markdown"], export(SESSION, message, current_user=self.actor).body.decode())
 
     def commit_skill(self, run_id, units):
         grounding, unused = self.grounding(units, owner="general_prompt", run=run_id, label=True)
@@ -811,17 +840,22 @@ class CitationScanReadbackTests(unittest.TestCase):
         self.assertIn('Quantity m²', new_excerpt['text'])
         self.assertNotEqual(old_excerpt['content_hash'], new_excerpt['content_hash'])
         self.assertNotEqual(old_chunk['source_ref']['row_id'], new_chunk['source_ref']['row_id'])
-        # Controlled publications still require the owner's active-version
-        # revalidation. This fix must not admit a superseded publication.
+        # The answer committed before the repair keeps opening the version it
+        # cited (old cell text), exactly as before; the new answer opens B.
         self.assertEqual(old_location, self.assert_original(fn, new_args))
+        self.assertEqual(old_location, self.assert_original(fn, old_args))
         for action in ('meta', 'download', 'citation-location'):
             self.assert_http(403, fn, *new_args, action, current_user=self.other)
-            self.assert_http(409, fn, *old_args, action, current_user=self.actor)
+            self.assert_http(403, fn, *old_args, action, current_user=self.other)
             self.assert_http(404, fn, *new_args[:2], *old_args[2:], action, current_user=self.actor)
-        # A live P1 row changed behind the immutable projection remains denied.
+        # A live P1 row changed behind the immutable projection remains denied;
+        # the untouched cited A row still opens.
         self.conn.execute('UPDATE kb_chunks SET evidence_text=%s WHERE kb_chunk_id=%s', ('tampered', new_chunk['chunk_id']))
         self.conn.commit()
         self.assert_http(409, fn, *new_args, 'meta', current_user=self.actor)
+        self.assertEqual(old_location, self.assert_original(fn, old_args))
+        self.conn.execute('UPDATE kb_chunks SET evidence_text=%s WHERE kb_chunk_id=%s', ('tampered', old_chunk['chunk_id']))
+        self.conn.commit()
         self.assert_http(409, fn, *old_args, 'meta', current_user=self.actor)
 
     def test_controlled_exact_pair_and_text_only_file_denial(self):
