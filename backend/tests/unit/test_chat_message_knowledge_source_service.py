@@ -822,10 +822,8 @@ class ChatKnowledgeSourceEndpointTest(unittest.TestCase):
                 "/chat/sessions/{session_id}/messages/{message_id}/knowledge-sources/{source_ref}/meta": {"GET"},
                 "/chat/sessions/{session_id}/messages/{message_id}/knowledge-sources/{source_ref}/download": {"GET"},
                 "/chat/sessions/{session_id}/messages/{message_id}/document-sources/{source_key}": {"GET"},
-                "/chat/sessions/{session_id}/messages/{message_id}/document-sources/{source_key}/citation-visuals": {"GET"},
-                "/chat/sessions/{session_id}/messages/{message_id}/document-sources/{source_key}/citation-visuals/{image_id}": {"GET"},
-                "/chat/sessions/{session_id}/messages/{message_id}/knowledge-sources/{source_ref}/citation-visuals": {"GET"},
-                "/chat/sessions/{session_id}/messages/{message_id}/knowledge-sources/{source_ref}/citation-visuals/{image_id}": {"GET"},
+                "/chat/sessions/{session_id}/messages/{message_id}/document-sources/{source_key}/{action}": {"GET"},
+                "/chat/sessions/{session_id}/messages/{message_id}/knowledge-sources/{source_ref}/citation-location": {"GET"},
             },
         )
 

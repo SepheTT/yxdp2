@@ -1,16 +1,16 @@
 "use client";
 
 import React, { useMemo } from "react";
+import { CitationReviewNotice } from "@/components/knowledge-sources/CitationReviewNotice";
+import type { KnowledgeSourceOwner } from "@/lib/knowledge-source-preview";
 import { MarkdownRenderer } from "./MarkdownRenderer";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import {
+  formatKnowledgeExcerpt,
   knowledgeSourcesInCitationOrder,
   type KnowledgeGrounding,
   type KnowledgeGroundingSource,
 } from "@/lib/knowledge-grounding";
-
-import { CitationOriginalImages, knowledgeVisualRequests } from "./CitationOriginalImages";
-import type { KnowledgeSourceOwner } from "@/lib/knowledge-source-preview";
 
 type CitationBinding = { number: number; source: KnowledgeGroundingSource };
 
@@ -24,12 +24,10 @@ function normalizedTitle(value: string): string {
 function remarkGroundedCitations(
   sources: (KnowledgeGroundingSource | null)[],
   bindings: Map<string, CitationBinding>,
-  illustrated: Set<KnowledgeGroundingSource>,
   showUncitedSources: boolean,
 ) {
   return () => (tree: any) => {
     bindings.clear();
-    illustrated.clear();
     const numberByDocument = new Map<string, number>();
     for (const source of sources) {
       if (source && !numberByDocument.has(source.document_id)) {
@@ -83,36 +81,24 @@ function remarkGroundedCitations(
       }
       return null;
     };
-    const visit = (node: any, parent?: any) => {
+    const visit = (node: any) => {
       if (!node || typeof node !== "object" || NON_PROSE.has(node.type) || !Array.isArray(node.children)) return;
-      const owner = ["table", "listItem"].includes(node.type) || (node.type === "paragraph" && !parent) ? node : parent;
       for (let index = 0; index < node.children.length; index += 1) {
         const child = node.children[index];
         const replacement = splitText(child);
         if (replacement) {
-          if (owner) {
-            const tokens = replacement.flatMap(item => {
-              const token = item.data?.hProperties?.["data-pi-citation-token"];
-              const binding = bindings.get(token);
-              if (!binding || illustrated.has(binding.source)) return [];
-              illustrated.add(binding.source);
-              return [token];
-            });
-            const props = owner.data?.hProperties || {};
-            owner.data = {...owner.data, hProperties: {...props, "data-visual-citations": [props["data-visual-citations"], ...tokens].filter(Boolean).join(" ")}};
-          }
           node.children.splice(index, 1, ...replacement);
           index += replacement.length - 1;
           continue;
         }
-        visit(child, owner);
+        visit(child);
       }
     };
     visit(tree);
     // Only prose transformed into actual citation buttons counts as coverage.
     if (!showUncitedSources) return;
     const cited = new Set(Array.from(bindings.values(), binding => binding.source));
-    if (sources.some(source => source && (!cited.has(source) || !illustrated.has(source)))) {
+    if (sources.some(source => source && !cited.has(source))) {
       tree.children.push({ type: "uncitedKnowledgeSources", data: { hName: "div", hProperties: { "data-uncited-knowledge-sources": true } } });
     }
   };
@@ -137,29 +123,21 @@ export function GroundedCitationMarkdown({
 }) {
   const sources = useMemo(() => knowledgeSourcesInCitationOrder(grounding), [grounding]);
   const bindings = useMemo(() => new Map<string, CitationBinding>(), [content, grounding]);
-  const illustrated = useMemo(() => new Set<KnowledgeGroundingSource>(), [content, grounding]);
   const plugin = useMemo(
-    () => remarkGroundedCitations(sources, bindings, illustrated, showUncitedSources),
-    [bindings, illustrated, showUncitedSources, sources],
+    () => remarkGroundedCitations(sources, bindings, showUncitedSources),
+    [bindings, showUncitedSources, sources],
   );
 
-  const images = (tokens: unknown) => {
-    const selected = String(tokens || "").split(" ").flatMap(token => bindings.get(token) || []);
-    return <CitationOriginalImages requests={knowledgeVisualRequests(sourceOwner, selected.map(b => b.source), selected.map(b => b.number))} />;
-  };
   return <MarkdownRenderer
     content={content}
     className={className}
     remarkPlugins={[plugin]}
     components={{
-      p: ({node, children}) => <><p>{children}</p>{images(node?.properties?.["data-visual-citations"])}</>,
-      li: ({node, children, className}) => <li className={className}>{children}{images(node?.properties?.["data-visual-citations"])}</li>,
-      table: ({node, children}) => <><table>{children}</table>{images(node?.properties?.["data-visual-citations"])}</>,
       button({ node, children, ...props }) {
         const token = node?.properties?.["data-pi-citation-token"] ?? node?.properties?.dataPiCitationToken;
         const binding = typeof token === "string" ? bindings.get(token) : undefined;
         if (!binding) return <button {...props}>{children}</button>;
-        return <GroundedCitation binding={binding} showExcerpt={showExcerpts} onSelectSource={onSelectSource}>
+        return <GroundedCitation sourceOwner={sourceOwner} binding={binding} showExcerpt={showExcerpts} onSelectSource={onSelectSource}>
           {children}
         </GroundedCitation>;
       },
@@ -169,29 +147,30 @@ export function GroundedCitationMarkdown({
         return <div className="not-prose mt-3 flex flex-wrap items-center gap-2 border-t border-faint pt-2" data-testid="answer-sources">
           <span className="text-xs text-muted-foreground">参考来源</span>
           {sources.map((source, index) => source && !cited.has(source) && (
-            <GroundedCitation key={index} binding={{ number: index + 1, source }}
+            <GroundedCitation sourceOwner={sourceOwner} key={index} binding={{ number: index + 1, source }}
               showExcerpt onSelectSource={onSelectSource} uncited>
               [{index + 1}] {source.document_name}{source.page_no ? ` · 第 ${source.page_no} 页` : ""}
             </GroundedCitation>
           ))}
-          <CitationOriginalImages requests={sources.flatMap((source, index) => source && !illustrated.has(source)
-            ? knowledgeVisualRequests(sourceOwner, [source], [index + 1]) : [])} />
         </div>;
       },
     }}
   />;
 }
 
-function GroundedCitation({ binding, children, onSelectSource, showExcerpt, uncited = false }: {
+function GroundedCitation({ binding, children, onSelectSource, sourceOwner, showExcerpt, uncited = false }: {
   binding: CitationBinding;
   children: React.ReactNode;
   onSelectSource?: (sourceRef: string) => void;
   showExcerpt: boolean;
   uncited?: boolean;
+  sourceOwner?: KnowledgeSourceOwner | null;
 }) {
   const { number, source } = binding;
   const openFile = onSelectSource && source.source_ref ? () => onSelectSource(source.source_ref) : undefined;
-  const showPopover = uncited || (showExcerpt && (Boolean(source.excerpt) || !openFile));
+  const physicalPage = !source.document_id.startsWith("label:") ? source.page_no ?? undefined : null;
+  const directPage = Boolean(physicalPage && sourceOwner && openFile);
+  const showPopover = !directPage && (uncited || (showExcerpt && (Boolean(source.excerpt) || !openFile)));
   const button = <button
     type="button"
     className="mx-0.5 inline-flex align-baseline font-medium text-primary underline decoration-primary/35 underline-offset-2 hover:decoration-primary focus-visible:rounded-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
@@ -199,16 +178,16 @@ function GroundedCitation({ binding, children, onSelectSource, showExcerpt, unci
     data-testid={uncited ? "answer-source-chip" : "pi-inline-citation"}
     onClick={showPopover ? undefined : openFile}
   >{children}</button>;
-  if (!showPopover) return button;
-  return <Popover>
+  if (!showPopover) return <>{button}<CitationReviewNotice owner={sourceOwner} sourceRef={source.source_ref} page={physicalPage}/></>;
+  return <><Popover>
     <PopoverTrigger asChild>{button}</PopoverTrigger>
     <PopoverContent align="start" className="max-h-96 w-96 overflow-y-auto p-4"
       data-testid={uncited ? "answer-source-detail" : "inline-citation-excerpt"}>
       <p className="break-words text-sm font-medium">{source.document_name}{source.page_no ? ` · 第 ${source.page_no} 页` : ""}</p>
       {source.excerpt && <blockquote className="mt-2 whitespace-pre-wrap break-words border-l-2 border-border pl-3 text-sm leading-6">{
-        source.excerpt.replace(/^\s*-[ \t]+(?=\S)(?![.．]?\p{Decimal_Number})/u, "")
+        formatKnowledgeExcerpt(source.excerpt)
       }</blockquote>}
       {openFile && <button type="button" className="mt-3 text-sm text-primary underline" onClick={openFile}>查看文件</button>}
     </PopoverContent>
-  </Popover>;
+  </Popover><CitationReviewNotice owner={sourceOwner} sourceRef={source.source_ref} page={physicalPage}/></>;
 }

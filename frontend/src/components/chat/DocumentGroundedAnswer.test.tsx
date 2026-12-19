@@ -43,6 +43,8 @@ async function run() {
     configurable: true,
     value: async (input: RequestInfo | URL, init?: RequestInit) => {
       const url = String(input);
+      // Status checks must not be counted as full-source reads or feedback writes.
+      if (url.endsWith("/citation-location")) return Response.json({suggest_review:true,citation_location:null});
       const body = typeof init?.body === "string" ? JSON.parse(init.body) as Record<string, unknown> : null;
       requests.push({ url, method: init?.method || "GET", body });
       const data = url.includes("document-sources")
@@ -993,7 +995,10 @@ async function run() {
     const view = render(<ComposableEvidenceActions sessionId="session-1" envelope={envelope} />);
     assert.ok(view.getByText("资料依据"));
     assert.ok(view.getByText(/PPI临床资料\.pdf/));
-    assert.equal(view.getAllByText(/第 7 页/).length, 2); // Group label and exact locator.
+    assert.equal(view.getAllByText(/第 7 页/).length, 3); // Group label, exact locator and original-page button.
+    assert.ok(view.getByRole("button", {name:"第 7 页"}));
+    assert.ok(view.getByText("建议核对原文"));
+    assert.equal(requests.length, 0); // The original file is read only on click.
     assert.equal(view.getAllByText("完整核验原文。").length, 2); // Preview and retained original.
     const link = view.getByRole("link", { name: "打开对应资料" });
     assert.equal(link.getAttribute("href")?.includes("file-1"), true);

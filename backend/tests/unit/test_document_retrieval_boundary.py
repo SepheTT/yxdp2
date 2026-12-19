@@ -199,7 +199,7 @@ _ALLOWED_DIRECT_SQL = {
     ("app/services/general_run_knowledge_source_service.py", "_require_live_locator", "kb_chunks"),
     # Already adopted citation, with the exact source row matched against its
     # verified projection and rebuilt IR text before deriving pixels.
-    ("app/services/citation_visual_service.py", "prepare_citation", "kb_chunks"),
+    ("app/services/citation_location_service.py", "prepare_citation", "kb_chunks"),
     ("app/services/document_retrieval_gateway.py", "_expand_parent_contexts", "kb_chunks"),
     ("app/services/document_retrieval_gateway.py", "_explicit_clause_anchor_hits", "kb_chunks"),
     ("app/services/document_retrieval_gateway.py", "_named_document_topic_hits", "kb_chunks"),
@@ -329,7 +329,7 @@ _EXACT_BROWSE_REQUIREMENTS = {
         "_require_live_locator",
         "kb_chunks",
     ): frozenset({"document_id", "parse_run_id", "projection_id", "kb_chunk_id"}),
-    ("app/services/citation_visual_service.py", "prepare_citation", "kb_chunks"): frozenset({
+    ("app/services/citation_location_service.py", "prepare_citation", "kb_chunks"): frozenset({
         "kb_chunk_id=%s and doc_id=%s and parse_run_id=%s and projection_id=%s",
         "(chunk_id, doc, parse, projection)", "resolve_readable_doc_ids", "check_object_read_access",
         "load_retrieval_projection", "rebuild_v3_evidence_text",

@@ -255,6 +255,7 @@ class CitationScanReadbackTests(unittest.TestCase):
         data = Path(response.path).read_bytes()
         self.assertEqual(response.media_type, "application/pdf")
         self.assertEqual(len(data), meta["content_length"])
+        self.assertEqual(hashlib.sha256(data).hexdigest(), response.headers["X-Source-File-Sha256"])
         self.assertNotIn(str(self.root), json.dumps(meta))
         return data
 
@@ -500,6 +501,7 @@ class CitationScanReadbackTests(unittest.TestCase):
         response = skill_runs.download_general_skill_run_knowledge_source_endpoint(run_id, ref, conn=self.conn, current_user=user)
         data = Path(response.path).read_bytes()
         self.assertEqual(len(data), meta["content_length"])
+        self.assertEqual(hashlib.sha256(data).hexdigest(), response.headers["X-Source-File-Sha256"])
         return data
 
     def assert_skill_denied(self, status, run_id, ref, *, user=None):
@@ -597,7 +599,7 @@ class CitationScanReadbackTests(unittest.TestCase):
 
     def test_pinned_document_real_source_key_readback(self):
         from backend.tests.unit.test_document_grounded_chat_service import _v2_result
-        self.canonical_visual_artifacts()
+        self.canonical_location_artifacts()
         self.conn.execute("UPDATE chat_sessions SET document_context_json=%s WHERE session_id=%s",
                           (json.dumps(self.context), SESSION))
         candidate = {**self.units[0], "source_bucket": "ordinary_kb"}
@@ -615,14 +617,10 @@ class CitationScanReadbackTests(unittest.TestCase):
         self.assertEqual(candidate["text"], original["source_text"])
         self.assertEqual(candidate["page_no"], original["page_no"])
         self.assertEqual(key, original["source_key"])
-        visuals = chat.api_document_citation_visuals
+        location = chat.api_document_citation_original
         args = (SESSION, message, key)
-        metadata = self.visuals(visuals, *args)
-        self.assertEqual("required", metadata["state"])
-        entry = metadata["pages"][0]
-        self.assert_visual_image(visuals, args, entry)
-        self.assert_http(403, visuals, *args, current_user=self.other)
-        self.assert_http(404, visuals, *args, image_id="forged", current_user=self.actor)
+        self.assert_original(location, args)
+        self.assert_http(403, location, *args, 'meta', current_user=self.other)
         self.assert_http(404, read, SESSION, message, "raw_" + "0"*32, current_user=self.actor)
         self.assert_http(403, read, SESSION, message, key, current_user=self.other)
         other_message = self.commit_chat("pinned-other", {"knowledge_grounding": self.grounding(self.units[1:2])[0]}, "Another result.")
@@ -630,12 +628,12 @@ class CitationScanReadbackTests(unittest.TestCase):
         self.document("B", "drug", (), existing_file=self.context["source_file_id"])
         self.conn.commit()
         self.assert_http(400, read, SESSION, message, key, current_user=self.actor)
-        self.assert_http(400, visuals, *args, image_id=entry["image_id"], current_user=self.actor)
+        self.assert_http(400, location, *args, "download", current_user=self.actor)
         self.document("C", "drug", ("Replacement",))
         self.conn.commit()
         self.assert_http(400, read, SESSION, message, key, current_user=self.actor)
 
-    def canonical_visual_artifacts(self, context=None):
+    def canonical_location_artifacts(self, context=None):
         """Replace fixture-only projection IDs with genuine immutable v3 artifacts."""
         from app.services.document_distillation_scope import canonical_hash
         from app.services.document_structure_annotation_service import build_document_structure_annotation
@@ -692,105 +690,90 @@ class CitationScanReadbackTests(unittest.TestCase):
         self.conn.commit()
         return ir_path
 
-    def visuals(self, fn, *args, **kwargs):
-        response = fn(*args, current_user=self.actor, **kwargs)
-        self.assertEqual('private, no-store', response.headers['cache-control'])
-        return json.loads(response.body)
+    def assert_original(self, fn, args, *, suggest_review=True):
+        metadata = fn(*args, 'meta', current_user=self.actor)
+        result = fn(*args, 'citation-location', current_user=self.actor)
+        self.assertEqual(metadata['citation_location'], result['citation_location'])
+        self.assertEqual(suggest_review, result['suggest_review'])
+        self.assertTrue(result['citation_location']['pages'][0]['boxes'])
+        file = fn(*args, 'download', current_user=self.actor)
+        self.assertEqual('application/pdf', file.media_type)
+        self.assertEqual(result['citation_location']['source_file_sha256'], hashlib.sha256(Path(file.path).read_bytes()).hexdigest())
+        self.assertEqual(result['citation_location']['source_file_sha256'], file.headers['X-Source-File-Sha256'])
+        return result
 
-    def assert_visual_image(self, fn, args, entry, **kwargs):
-        image = fn(*args, image_id=entry['image_id'], current_user=self.actor, **kwargs)
-        self.assertEqual('private, no-store', image.headers['cache-control'])
-        self.assertEqual('image/png', image.media_type)
-        self.assertEqual(entry['sha256'], hashlib.sha256(image.body).hexdigest())
-        full = fn(*args, image_id=entry['image_id'], full_page=True, current_user=self.actor, **kwargs)
-        self.assertTrue(full.body.startswith(b'\x89PNG'))
-        self.assertEqual(entry['full_page_sha256'], hashlib.sha256(full.body).hexdigest())
-        self.assertEqual('private, no-store', full.headers['cache-control'])
-
-    def test_round2_controlled_exact_pair_and_text_only_image_denial(self):
-        self.canonical_visual_artifacts()
+    def test_controlled_exact_pair_and_text_only_file_denial(self):
+        self.canonical_location_artifacts()
         ctx = self.controlled_contract()
         a, b = [self.build_publication(ctx, unit) for unit in self.units[:2]]
-        fn = chat.api_controlled_citation_visuals
-        standalone = self.commit_chat('r2-controlled-alone', {'controlled_excerpt_publication': a}, a['body_markdown'])
-        standalone_args = (SESSION,standalone,a['publication_hash'],a['excerpts'][0]['source_ref'])
-        standalone_result = self.visuals(fn,*standalone_args)
-        self.assertEqual('required',standalone_result['state'])
-        self.assert_visual_image(fn,standalone_args,standalone_result['pages'][0])
+        fn = chat.api_controlled_citation_original
+        standalone = self.commit_chat('hl-controlled-alone', {'controlled_excerpt_publication': a}, a['body_markdown'])
+        standalone_args = (SESSION, standalone, a['publication_hash'], a['excerpts'][0]['source_ref'])
+        standalone_result = self.assert_original(fn, standalone_args)
         body = render_composable_response_text(ordinary_text='', publications=[a,b], failed_local_qfo_count=0)
-        message = self.commit_chat('r2-controlled', {'composable_evidence_publications': [a,b],
+        message = self.commit_chat('hl-controlled', {'composable_evidence_publications': [a,b],
             'controlled_excerpt_publication': b, 'composable_response_parts': {
             'publication_hashes': [a['publication_hash'], b['publication_hash']], 'ordinary': None, 'failed_local_qfo_count': 0}}, body)
-        args = (SESSION,message,a['publication_hash'],a['excerpts'][0]['source_ref'])
-        result = self.visuals(fn,*args)
-        self.assertEqual('required', result['state'])
-        self.assert_visual_image(fn,args,result['pages'][0])
-        self.assertEqual(standalone_result,result)
-        other_args = (SESSION,message,b['publication_hash'],b['excerpts'][0]['source_ref'])
-        other = self.visuals(fn,*other_args)
-        self.assertEqual('required',other['state'])
-        self.assert_visual_image(fn,other_args,other['pages'][0])
-        self.assert_http(404,fn,SESSION,standalone,b['publication_hash'],b['excerpts'][0]['source_ref'],current_user=self.actor)
-        self.assert_http(404,fn,SESSION,message,a['publication_hash'],b['excerpts'][0]['source_ref'],current_user=self.actor)
-        self.assert_http(403,fn,*args,current_user=self.other)
+        args = (SESSION, message, a['publication_hash'], a['excerpts'][0]['source_ref'])
+        self.assertEqual(standalone_result, self.assert_original(fn, args))
+        self.assert_original(fn, (SESSION, message, b['publication_hash'], b['excerpts'][0]['source_ref']))
+        for action in ('meta', 'download', 'citation-location'):
+            self.assert_http(404, fn, SESSION, standalone, b['publication_hash'], b['excerpts'][0]['source_ref'], action, current_user=self.actor)
+            self.assert_http(404, fn, SESSION, message, a['publication_hash'], b['excerpts'][0]['source_ref'], action, current_user=self.actor)
+            self.assert_http(403, fn, *args, action, current_user=self.other)
         self.conn.execute('UPDATE files SET owner_user_id=%s WHERE file_id=%s', (OTHER,self.context['source_file_id']))
         self.conn.commit()
         self.assertEqual(a['body_markdown']+'\n\n---\n\n'+b['body_markdown'], chat.api_export_controlled_publication(SESSION,message,current_user=self.actor).body.decode())
-        from app.services.citation_visual_service import _cache
-        for clear in (False,True):
-            if clear:
-                _cache.clear()
-            self.assertEqual('unavailable',self.visuals(fn,*args)['state'])
-            for full in (False,True):
-                self.assert_http(404,fn,*args,image_id=result['pages'][0]['image_id'],full_page=full,current_user=self.actor)
+        for action in ('meta', 'download'):
+            self.assert_http(404, fn, *args, action, current_user=self.actor)
+        self.assertIsNone(fn(*args, 'citation-location', current_user=self.actor)['citation_location'])
 
-    def test_round2_historical_corrupt_or_deleted_file_denial(self):
-        ir_path = self.canonical_visual_artifacts()
+    def test_historical_chat_location_and_original_identity(self):
+        ir_path = self.canonical_location_artifacts()
         grounding, _ = self.grounding(self.units[:1])
-        message = self.commit_chat('r2-history',{'knowledge_grounding':grounding},'Original.')
+        message = self.commit_chat('hl-history', {'knowledge_grounding': grounding}, 'Original.')
         ref = grounding['sources'][0]['source_ref']
-        args = (SESSION,message,ref)
-        fn = chat.api_chat_knowledge_citation_visuals
-        entry = self.visuals(fn,*args)['pages'][0]
-        self.document('C','drug',('Replacement PDF',))
-        self.conn.commit()
-        self.assert_visual_image(fn,args,entry)
-        original = ir_path.read_bytes()
+        args = (SESSION, message, ref)
+        fn = chat.api_chat_knowledge_citation_location
+        first = fn(*args, current_user=self.actor)
+        self.assertTrue(first['citation_location']['pages'][0]['boxes'])
+        a = self.chat_bytes(message, ref)
+        for version in ('B','C'):
+            self.document(version, 'drug', ('Replacement PDF',) if version == 'C' else (),
+                          **({'existing_file': self.context['source_file_id']} if version == 'B' else {}))
+            self.conn.commit()
+            self.assertEqual(first, fn(*args, current_user=self.actor))
+            self.assertEqual(a, self.chat_bytes(message, ref))
+        old_ir = ir_path.read_bytes()
         ir_path.write_bytes(b'{}')
-        self.assertEqual('unavailable',self.visuals(fn,*args)['state'])
-        self.assert_http(404,fn,*args,image_id=entry['image_id'],current_user=self.actor)
-        ir_path.write_bytes(original)
+        self.assertIsNone(fn(*args, current_user=self.actor)['citation_location'])
+        ir_path.write_bytes(old_ir)
+        self.assertEqual(first, fn(*args, current_user=self.actor))
+        self.assert_http(403, fn, *args, current_user=self.other)
         path = self.root / f"{self.context['source_file_id']}.pdf"
         data = path.read_bytes()
         path.write_bytes(data+b'corrupted')
-        self.assert_chat_denied(404,message,ref)
-        self.assert_http(404,fn,*args,current_user=self.actor)
+        self.assert_chat_denied(404, message, ref)
+        self.assert_http(404, fn, *args, current_user=self.actor)
         path.write_bytes(data)
-        self.conn.execute("UPDATE files SET lifecycle_status='deleted' WHERE file_id=%s",(self.context['source_file_id'],))
+        self.conn.execute("UPDATE files SET lifecycle_status='deleted' WHERE file_id=%s", (self.context['source_file_id'],))
         self.conn.commit()
-        self.assert_chat_denied(404,message,ref)
-        self.assert_http(404,fn,*args,image_id=entry['image_id'],full_page=True,current_user=self.actor)
+        self.assert_chat_denied(404, message, ref)
+        self.assert_http(404, fn, *args, current_user=self.actor)
 
-    def test_round2_history_rejection_for_all_image_resources(self):
-        from app.services.citation_visual_service import _cache
-        self.canonical_visual_artifacts()
+    def test_source_qa_original_lifecycle_and_all_resource_rejections(self):
+        self.canonical_location_artifacts()
         self.commit_source_qa()
-        fn = chat.api_source_qa_citation_visuals
-        args = (SESSION,'qa-1','S1')
-        result = self.visuals(fn,*args)
-        self.assertEqual('required', result['state'])
-        entry = result['pages'][0]
-        self.assert_visual_image(fn,args,entry)
+        fn = chat.api_source_qa_citation_original
+        args = (SESSION, 'qa-1', 'S1')
+        first = self.assert_original(fn, args)
         self.document('C','drug',('Replacement PDF',))
         self.conn.commit()
-        self.assert_visual_image(fn,args,entry)
+        self.assertEqual(first, self.assert_original(fn, args))
         def reject_all(status):
-            self.assert_http(status,chat.api_source_qa_source,*args,current_user=self.actor)
-            for clear in (False,True):
-                if clear:
-                    _cache.clear()
-                for image, full in ((None,False),(entry['image_id'],False),(entry['image_id'],True)):
-                    self.assert_http(status,fn,*args,image_id=image,full_page=full,current_user=self.actor)
+            self.assert_http(status, chat.api_source_qa_source, *args, current_user=self.actor)
+            for action in ('meta', 'download', 'citation-location'):
+                self.assert_http(status, fn, *args, action, current_user=self.actor)
         for table, column, value, original, key, identity, status in (
             ('kb_documents','doc_title','Changed title',self.context['document_title'],'doc_id','drug',409),
             ('kb_documents','owner_user_id',OTHER,OWNER,'doc_id','drug',403),
@@ -799,69 +782,88 @@ class CitationScanReadbackTests(unittest.TestCase):
             ('kb_chunks','evidence_text','Changed text',self.units[0]['text'],'kb_chunk_id',self.units[0]['chunk_id'],409),
         ):
             update = sql.SQL('UPDATE {} SET {}=%s WHERE {}=%s').format(sql.Identifier(table),sql.Identifier(column),sql.Identifier(key))
-            self.conn.execute(update,(value,identity))
-            self.conn.commit()
+            self.conn.execute(update,(value,identity)); self.conn.commit()
             reject_all(status)
-            self.conn.execute(update,(original,identity))
-            self.conn.commit()
-            self.assert_visual_image(fn,args,entry)
-        turn = self.conn.execute("SELECT dispatch_context_json FROM chat_agent_turns WHERE turn_id='qa-1'").fetchone()
-        original = qa_contract.object_value(turn['dispatch_context_json'])
-        changed = json.loads(json.dumps(original))
-        changed['source_qa_execution']['sources']['S1']['evidence_recognition'] = {'status':'changed'}
-        self.conn.execute("UPDATE chat_agent_turns SET dispatch_context_json=%s::jsonb WHERE turn_id='qa-1'",(json.dumps(changed),))
-        self.conn.commit()
-        reject_all(409)
-        self.conn.execute("UPDATE chat_agent_turns SET dispatch_context_json=%s::jsonb WHERE turn_id='qa-1'",(json.dumps(original),))
-        self.conn.commit()
-        self.assert_visual_image(fn,args,entry)
-        for clear in (False,True):
-            if clear:
-                _cache.clear()
-            for image, full in ((None,False),(entry['image_id'],False),(entry['image_id'],True)):
-                self.assert_http(404,fn,SESSION,'qa-1','S2',image_id=image,full_page=full,current_user=self.actor)
-                self.assert_http(403,fn,*args,image_id=image,full_page=full,current_user=self.other)
-                self.assert_http(404,fn,'same-owner-session','qa-1','S1',image_id=image,full_page=full,current_user=self.actor)
-            self.assert_http(404,fn,*args,image_id='wrong-image-id',current_user=self.actor)
-            self.assert_visual_image(fn,args,entry)
+            self.conn.execute(update,(original,identity)); self.conn.commit()
+            self.assertEqual(first, self.assert_original(fn, args))
+        for action in ('meta','download','citation-location'):
+            self.assert_http(404, fn, SESSION, 'qa-1', 'S2', action, current_user=self.actor)
+            self.assert_http(403, fn, *args, action, current_user=self.other)
+            self.assert_http(404, fn, 'same-owner-session', 'qa-1', 'S1', action, current_user=self.actor)
         self.conn.execute("UPDATE files SET lifecycle_status='deleted' WHERE file_id=%s",(self.context['source_file_id'],))
         self.conn.commit()
         self.assertEqual(self.units[0]['text'],chat.api_source_qa_source(*args,current_user=self.actor)['text'])
-        for clear in (False,True):
-            if clear:
-                _cache.clear()
-            self.assertEqual('unavailable',self.visuals(fn,*args)['state'])
-            for full in (False,True):
-                self.assert_http(404,fn,*args,image_id=entry['image_id'],full_page=full,current_user=self.actor)
+        for action in ('meta','download'):
+            self.assert_http(404, fn, *args, action, current_user=self.actor)
+        self.assertIsNone(fn(*args, 'citation-location', current_user=self.actor)['citation_location'])
 
-    def test_round2_skill_render_coverage_and_no_duplicate_images(self):
+    def test_skill_location_by_exact_ref_drug_fee_lab(self):
         self.add_unit(self.context, 3, 1, "Only 4 hours.")
-        self.canonical_visual_artifacts()
+        self.canonical_location_artifacts()
         units = list(self.units)
-        for doc, text in (('fee', 'Fee 12.'), ('lab', 'pH >= 6.')):
+        for doc, text in (('fee','Fee 12.'), ('lab','pH >= 6.')):
             context = self.document('A',doc,(text,))
-            self.add_unit(context, 0, 1, text)
-            self.canonical_visual_artifacts(context)
+            self.add_unit(context,0,1,text)
+            self.canonical_location_artifacts(context)
             units.extend(self.units)
         self.units = units
-        result, unused = self.commit_skill('r2-run',units)
-        fn = skill_runs.get_skill_run_citation_visuals
-        entries = []
+        result, unused = self.commit_skill('hl-run', units)
         refs = result['knowledge_grounding']['sources']
-        for ref in refs[1:]:
-            args = ('r2-run',ref['source_ref'])
-            visual = self.visuals(fn,*args,conn=self.conn)
-            self.assertEqual('required',visual['state'])
-            self.assert_visual_image(fn,args,visual['pages'][0],conn=self.conn)
-            entries.append(visual['pages'][0])
-        self.assertEqual([1,1,2,1,1,1],[entry['page_no'] for entry in entries])
-        self.assertNotEqual(refs[1]['source_ref'], refs[4]['source_ref'])
-        self.assertEqual(entries[0], entries[3])
-        self.assertEqual(5,len({entry['image_id'] for entry in entries}))
+        fn = skill_runs.get_run_citation_location
+        locations = [fn('hl-run', ref['source_ref'], current_user=self.actor) for ref in refs[1:]]
+        pages = [result['citation_location']['pages'][0] for result in locations]
+        self.assertEqual([1,1,2,1,1,1],[p['page_no'] for p in pages])
+        self.assertTrue(all(p['boxes'] for p in pages))
+        self.assertEqual(pages[0],pages[3])
         self.assertEqual({'drug','fee','lab'}, {ref['document_id'] for ref in refs[1:]})
         from app.services.chat_inline_artifact_service import build_skill_tool_result
         payload = build_skill_tool_result('Fixture', result)
-        self.assertEqual(refs, payload['knowledge_grounding']['sources'])
-        self.assertEqual(entries[0],self.visuals(fn,'r2-run',refs[1]['source_ref'],conn=self.conn)['pages'][0])
-        self.assert_http(404,fn,'r2-run',unused,conn=self.conn,current_user=self.actor)
-        self.assert_http(404,fn,'r2-run',refs[1]['source_ref'],image_id=entries[1]['image_id'],conn=self.conn,current_user=self.actor)
+        self.assertEqual(refs,payload['knowledge_grounding']['sources'])
+        original = self.skill_bytes('hl-run', refs[1]['source_ref'])
+        self.document('C','drug',('Replacement PDF',))
+        self.conn.commit()
+        self.assertEqual(locations[0],fn('hl-run',refs[1]['source_ref'],current_user=self.actor))
+        self.assertEqual(original,self.skill_bytes('hl-run',refs[1]['source_ref']))
+        self.assert_http(404,fn,'hl-run',unused,current_user=self.actor)
+
+    def test_all_three_owners_old_and_new_original_after_reparse_and_replacement(self):
+        self.canonical_location_artifacts()
+        from app.api.v1 import general_tasks
+
+        def create(key):
+            grounding, _ = self.grounding(self.units[:1])
+            message = self.commit_chat('version-chat-' + key, {'knowledge_grounding': grounding}, 'Original.')
+            chat_ref = grounding['sources'][0]['source_ref']
+            run_id = 'version-run-' + key
+            run, _ = self.commit_skill(run_id, self.units[:1])
+            skill_ref = run['knowledge_grounding']['sources'][1]['source_ref']
+            turn = 'version-qa-' + key
+            self.commit_source_qa(turn)
+            return message, chat_ref, run_id, skill_ref, turn
+
+        def snapshot(keys, *, suggest_review=True):
+            message, chat_ref, run_id, skill_ref, turn = keys
+            chat_location = chat.api_chat_knowledge_citation_location(SESSION, message, chat_ref, current_user=self.actor)
+            run_location = skill_runs.get_run_citation_location(run_id, skill_ref, current_user=self.actor)
+            self.assertEqual(run_location, general_tasks.get_run_citation_location(run_id, skill_ref, current_user=self.actor))
+            qa_location = self.assert_original(chat.api_source_qa_citation_original, (SESSION, turn, 'S1'), suggest_review=suggest_review)
+            for result in (chat_location, run_location, qa_location):
+                self.assertTrue(result['citation_location']['pages'][0]['boxes'])
+                self.assertEqual(chat_location, result)
+            self.assertEqual(self.chat_bytes(message, chat_ref), self.skill_bytes(run_id, skill_ref))
+            return chat_location
+
+        old = create('A')
+        original = snapshot(old)
+        self.document('B', 'drug', (), existing_file=self.context['source_file_id'])
+        self.conn.commit()
+        self.assertEqual(original, snapshot(old))
+        self.context = self.document('C', 'drug', ('Replacement PDF\nOnly 4 hours.', 'Replacement condition.'))
+        self.add_unit(self.context, 0, 1, 'Only 4 hours.')
+        self.add_unit(self.context, 1, 1, 'Replacement condition.')
+        self.canonical_location_artifacts()
+        new = create('C')
+        replacement = snapshot(new, suggest_review=False)
+        self.assertNotEqual(original['citation_location']['source_file_sha256'], replacement['citation_location']['source_file_sha256'])
+        self.assertNotEqual(original['citation_location']['pages'][0]['boxes'], replacement['citation_location']['pages'][0]['boxes'])
+        self.assertEqual(original, snapshot(old))

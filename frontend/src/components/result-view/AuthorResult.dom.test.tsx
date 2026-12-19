@@ -89,6 +89,31 @@ test("a text source names its document and page and shows the excerpt it was che
   assert.ok(within(screen.getByRole("complementary", { name: "出处" })).getByText("胃镜检查适用于……"));
 });
 
+test("a skill result points to its own cited PDF and warns before opening the original", async () => {
+  const result = written();
+  result.refs.S1.document_id = "synthetic-doc";
+  const requests: string[] = [];
+  const previousFetch = globalThis.fetch;
+  globalThis.fetch = async input => {
+    const url = String(input);
+    requests.push(url);
+    if (url.endsWith("/citation-location")) return Response.json({suggest_review:true,citation_location:null});
+    if (url.endsWith("/meta")) return Response.json({data:{preview_supported:"download",original_name:"诊疗规范.pdf"}});
+    throw Error("unexpected request");
+  };
+  try {
+    render(<AuthorResult runId="run-1" view={result} />);
+    assert.ok(screen.getByText("建议核对原文"));
+    await act(async () => {});
+    assert.equal(requests.length,1);
+    assert.match(requests[0],/skill-runs\/run-1\/knowledge-sources\/r_1\/citation-location$/);
+    fireEvent.click(screen.getByRole("button", {name:"诊疗规范.pdf 第7页"}));
+    await screen.findByText("该资料不支持 PDF 原页预览。");
+    assert.ok(requests.some(url=>url.endsWith("/r_1/meta")));
+    assert.ok(!requests.some(url=>url.endsWith("/download")));
+  } finally { globalThis.fetch = previousFetch; }
+});
+
 test("a chapter with many sources keeps its title, every source and the last source preview", () => {
   const result = written();
   const ids = Array.from({length: 60}, (_, index) => `R${index + 1}`);

@@ -1,4 +1,4 @@
-"""Isolated native PDF operations for citation images (one page per invocation)."""
+"""Bounded native PDF glyph and geometry audit."""
 from __future__ import annotations
 
 import json
@@ -7,7 +7,7 @@ import unicodedata
 from pathlib import Path
 
 from app.parsing.text_layer_audit import _font_text_unmappable
-from app.services.document_page_text_repair_service import _open_pdf, _render_page
+from app.services.document_page_text_repair_service import _open_pdf
 
 
 def audit_page(pdf, page_no):
@@ -16,6 +16,7 @@ def audit_page(pdf, page_no):
     page = pdf[page_no - 1]
     visible = []
     previous = {}
+    traces = {}
     hidden = bad = duplicates = unresolved = 0
 
     def box(bounds):
@@ -28,11 +29,13 @@ def audit_page(pdf, page_no):
         return w*h/max(.001, (a[2]-a[0])*(a[3]-a[1]))
 
     for span in page.get_texttrace():
-        for code, glyph, _, bounds in span['chars']:
+        traces[span['seqno']] = span
+        for code, glyph, origin, bounds in span['chars']:
             char = chr(code) if 0 <= code <= 0x10ffff else '\ufffd'
             if char.isspace():
                 continue
-            if span['type'] not in (0, 1) or span['opacity'] <= .01:
+            if (span['type'] not in (0, 1) or span['opacity'] <= .01
+                    or all(v == 1 for v in span['color'])):
                 hidden += 1
                 continue
             bounds = box(bounds)
@@ -43,12 +46,12 @@ def audit_page(pdf, page_no):
                 continue
             duplicates += int(prior is not None)
             previous[key] = (span['type'], sequence)
-            bad += int(char == '\ufffd' or unicodedata.category(char) in ('Co', 'Cs', 'Cc', 'Cn') or glyph == 0)
-            visible.append((char, bounds, sequence))
+            bad += int(char == '\ufffd' or unicodedata.category(char) in ('Co', 'Cs', 'Cc', 'Cn') or glyph <= 0)
+            visible.append((char, bounds, sequence, origin))
     bad_fonts = [font[3] for font in page.get_fonts(full=True)
                  if _font_text_unmappable(pdf, font[0], font[2], font[5])]
     images = [box(item['bbox']) for item in page.get_image_info()]
-    # An unexplained drawing is sufficient to require a picture. This also
+    # An unexplained drawing is sufficient to require review. This also
     # conservatively handles overlaid vector text and filled redactions.
     paint = page.get_bboxlog()
     drawings = {d['seqno']: d for d in page.get_drawings()}
@@ -61,7 +64,7 @@ def audit_page(pdf, page_no):
             return False
         normalized = box(bounds)
         return not any(sequence > glyph_seq and coverage(glyph_box, normalized) > 0
-                       for _, glyph_box, glyph_seq in visible)
+                       for _, glyph_box, glyph_seq, _ in visible)
 
     unknown_drawing = any(kind not in ('fill-text', 'stroke-text', 'ignore-text')
                           and not harmless_rule(seq, kind, bounds)
@@ -69,22 +72,56 @@ def audit_page(pdf, page_no):
     opaque_paint = [(seq, box(bounds)) for seq, (kind, bounds) in enumerate(paint)
                     if kind not in ('fill-text', 'stroke-text', 'ignore-text') and not harmless_rule(seq, kind, bounds)]
     occluded = sum(any(seq > glyph_seq and coverage(glyph_box, bounds) > .05
-                       for seq, bounds in opaque_paint) for _, glyph_box, glyph_seq in visible)
+                       for seq, bounds in opaque_paint) for _, glyph_box, glyph_seq, _ in visible)
+
+    def verified_layout(line, span, glyphs):
+        # Only a uniform horizontal run of solid black text on the otherwise
+        # unobstructed white page can prove that the extracted literal is visible.
+        # The trace preserves each glyph's baseline and size even when MuPDF
+        # combines separately positioned PDF text operators into one span.
+        size = span['size']
+        if (line['dir'] != (1.0, 0.0) or line['wmode'] != 0
+                or span['flags'] & fitz.TEXT_FONT_SUPERSCRIPT or size <= 0):
+            return False
+        baseline = span['origin'][1]
+        for char, _, seq, origin in glyphs:
+            trace = traces[seq]
+            if (trace['type'] != 0 or trace['opacity'] != 1
+                    or not all(v == 0 for v in trace['color'])
+                    or trace['font'] != span['font'] or trace['dir'] != (1.0, 0.0)
+                    or abs(trace['size'] - size) > size * .05
+                    or abs(origin[1] - baseline) > size * .05
+                    or unicodedata.category(char) in ('Mn', 'Mc', 'Me', 'Cf')
+                    or unicodedata.decomposition(char).startswith(('<super>', '<sub>', '<fraction>'))):
+                return False
+        for left, right in zip(glyphs, glyphs[1:]):
+            gap = (right[1][0] - left[1][2]) * page.rect.width / 1000
+            if right[3][0] <= left[3][0] or gap > size:
+                return False
+        return True
+
     lines = []
-    for block in page.get_text('dict', flags=fitz.TEXTFLAGS_DICT & ~fitz.TEXT_PRESERVE_IMAGES)['blocks']:
+    for block in page.get_text('rawdict', flags=fitz.TEXTFLAGS_RAWDICT & ~fitz.TEXT_PRESERVE_IMAGES)['blocks']:
         for line in block.get('lines', []):
             for span in line['spans']:
-                literal = ''.join(span['text'].split())
+                span_text = ''.join(char['c'] for char in span['chars'])
+                literal = ''.join(span_text.split())
                 if not literal:
                     continue
                 bounds = box(span['bbox'])
-                joined = ''.join(char for char, b, _ in visible if coverage(b, bounds, 1) >= .6)
+                glyphs = [glyph for glyph in visible if coverage(glyph[1], bounds, 1) >= .6]
+                joined = ''.join(glyph[0] for glyph in glyphs)
                 if literal != joined:
                     unresolved += 1
                 else:
-                    lines.append({'text': span['text'], 'bbox': bounds})
+                    lines.append({'text': span_text, 'bbox': bounds,
+                                  'layout_verified': verified_layout(line, span, glyphs)})
     unresolved += int(sum(len(''.join(line['text'].split())) for line in lines) != len(visible))
-    return {'status': 'success', 'visible_glyphs': len(visible), 'hidden_glyphs': hidden,
+    geometry = {'width': page.rect.width, 'height': page.rect.height, 'rotation': page.rotation,
+                'cropbox': list(page.cropbox), 'cropbox_size': [page.cropbox.width, page.cropbox.height],
+                'pdf_view': [page.cropbox.x0, page.mediabox.y1 - page.cropbox.y1,
+                             page.cropbox.x1, page.mediabox.y1 - page.cropbox.y0]}
+    return {'geometry': geometry, 'status': 'success', 'visible_glyphs': len(visible), 'hidden_glyphs': hidden,
             'bad_glyphs': bad, 'duplicate_glyphs': duplicates, 'unmappable_fonts': bad_fonts,
             'image_bboxes': images, 'unresolved_spans': unresolved, 'possible_occluded_glyphs': occluded,
             'unknown_drawing': unknown_drawing,
@@ -94,17 +131,10 @@ def audit_page(pdf, page_no):
 
 def main():
     request = json.load(sys.stdin)
-    page_no = request['page_no']
     with _open_pdf(Path(request['path']), request['sha']) as pdf:
-        if not 1 <= page_no <= len(pdf):
-            raise ValueError('page unavailable')
-        if request['operation'] == 'audit':
-            json.dump(audit_page(pdf, page_no), sys.stdout)
-        else:
-            metadata, png = _render_page(pdf, page_no, request['sha'], dpi=300)
-            cropbox = pdf[page_no-1].cropbox
-            metadata['unrotated_page_size'] = [cropbox.width, cropbox.height]
-            sys.stdout.buffer.write(json.dumps(metadata).encode() + b'\n' + png)
+        result = {page: audit_page(pdf, page) for page in request['pages']
+                  if 1 <= page <= len(pdf)}
+        json.dump(result, sys.stdout)
 
 
 if __name__ == '__main__':

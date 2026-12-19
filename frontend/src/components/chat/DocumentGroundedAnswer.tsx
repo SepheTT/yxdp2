@@ -4,7 +4,10 @@ import {PublicationNotice, SegmentPublicationNotice, VerificationStatus} from ".
 import {publicationNoticeText} from "@/lib/publication-notice";
 import { AdminTechnicalDetails } from "@/components/shared/AdminTechnicalDetails";
 import { useCanViewTechnicalDetails } from "@/lib/technical-details-access";
-import { CitationOriginalImages } from "./CitationOriginalImages";
+import { CitationReviewNotice } from "@/components/knowledge-sources/CitationReviewNotice";
+import { CitationPdfPreview } from "@/components/knowledge-sources/CitationPdfPreview";
+import { CitationOpen } from "@/components/knowledge-sources/CitationOpen";
+import { documentCitationOwner, controlledCitationOwner } from "@/lib/knowledge-source-preview";
 import { MarkdownRenderer } from "./MarkdownRenderer";
 import {RuntimeLimitNotice} from '../skill-run/RuntimeLimitNotice';
 import React, { useEffect, useMemo, useState } from "react";
@@ -167,6 +170,9 @@ function SourceCard({ sessionId, messageId, kind, source, allowFullSource = true
     } finally { setLoading(false); }
   }
 
+  const citationOwner = documentCitationOwner(sessionId, messageId);
+  const pdfCitation = !source.source_key.startsWith("visual_page_") && kind !== "approved" && Number(source.page_no) > 0;
+
   async function loadFullSource() {
     if (detail) {
       setDetail(null);
@@ -198,6 +204,7 @@ function SourceCard({ sessionId, messageId, kind, source, allowFullSource = true
           {kind === "approved" ? "已审核知识的原文证据" : "文献原文"}
         </span>
         <span className="text-muted-foreground">{sourcePage(source)}</span>
+        {pdfCitation && <CitationReviewNotice owner={citationOwner} sourceRef={source.source_key} page={Number(source.page_no)}/>}
         {locator ? <span className="text-muted-foreground">· {locator}</span> : null}
         {structuralLabel ? <span className="rounded-full border border-border bg-card px-2 py-0.5 text-foreground">{structuralLabel}</span> : null}
       </div>
@@ -242,6 +249,8 @@ function SourceCard({ sessionId, messageId, kind, source, allowFullSource = true
           <div className="max-h-72 overflow-y-auto whitespace-pre-wrap pr-2 text-[13px] leading-6 text-foreground">
             {detail.source_text}
           </div>
+          {pdfCitation && <CitationPdfPreview owner={citationOwner} sourceRef={source.source_key}
+            initialPage={Number(source.page_no)} title="资料原页"/>}
         </div>
       ) : null}
       {structure?.structure_raw ? (
@@ -543,11 +552,7 @@ export function reviewedComposableAnswerBody(envelope: DocumentAnswerEnvelope): 
 
 function GroupedEvidence({ group, sessionId, messageId, publicationHash, variant = "composable" }: { group: EvidenceDisplayGroup; sessionId: string; messageId: string; publicationHash: string; variant?: "composable" | "explanation" | "excerpt" }) {
   const { rows, document: owner } = group;
-  const images = rows.flatMap(({excerpt, sourceRefs}, rowIndex) => excerpt.page_no && excerpt.source_type !== "label_package" ? sourceRefs.map((ref, refIndex) => ({
-    path: `/chat/sessions/${encodeURIComponent(sessionId)}/messages/${encodeURIComponent(messageId)}/controlled-publications/${encodeURIComponent(publicationHash)}/sources/${encodeURIComponent(ref)}/citation-visuals`,
-    label: `出处 ${rowIndex + 1}${sourceRefs.length > 1 ? `-${refIndex + 1}` : ""} · ${owner?.document_title || "资料"} · 第 ${excerpt.page_no} 页`,
-    showText: false,
-  })) : []);
+  const citationOwner = controlledCitationOwner(sessionId, messageId, publicationHash);
   const displays = rows.map(({ excerpt }) => excerpt.structural_ref?.table_context_binding?.display);
   const labels = [...new Set(displays.flatMap((display) => display?.target_row.cells.map((cell) => cell.label) || []))];
   // Align only explicit, uniquely named fields. Missing fields stay missing;
@@ -560,11 +565,16 @@ function GroupedEvidence({ group, sessionId, messageId, publicationHash, variant
   const sourceTarget = owner?.source_file_id
     ? buildDocumentWorkbenchBackTarget({ entry: "library", libraryFileId: owner.source_file_id }) : null;
   return (
-    <details open={variant === "excerpt" || images.length > 0 || undefined} className="min-w-0 border-l-2 border-primary/35 pl-3" data-testid="composable-evidence-group">
+    <details open={variant === "excerpt" || undefined} className="min-w-0 border-l-2 border-primary/35 pl-3" data-testid="composable-evidence-group">
       <summary className="cursor-pointer text-sm leading-6 text-muted-foreground">
         <span className="font-medium text-foreground">{captions.join("；") || (group.table ? "原表相关内容" : group.label || "正文原文")}</span>
         <span className="ml-2 text-xs">{owner?.document_title || "未命名文档"} · {pages.length ? `第 ${pages.join("、")} 页 · ` : ""}{rows.length} {group.table ? "行" : "条引用"}</span>
       </summary>
+      <div className="mt-1 flex flex-wrap gap-2">
+        {rows.flatMap(({excerpt, sourceRefs}) => excerpt.page_no && excerpt.source_type !== "label_package"
+          ? sourceRefs.map(ref => <CitationOpen key={ref} owner={citationOwner} sourceRef={ref}
+            page={excerpt.page_no} title={owner?.document_title} excerpt={excerpt.text}>第 {excerpt.page_no} 页</CitationOpen>) : [])}
+      </div>
       {group.unresolved ? <p className="mt-2 text-xs text-muted-foreground">组织关系未确认；未补充章节或连续性关系。</p> : null}
       {group.table ? rows.map(({ recognition, sourceRefs }, i) => (
         <div key={sourceRefs.join(":")} className="mt-2 text-xs text-muted-foreground" data-testid="evidence-recognition">
@@ -628,7 +638,6 @@ function GroupedEvidence({ group, sessionId, messageId, publicationHash, variant
           </div>
         ))}
       </details>
-      <CitationOriginalImages requests={images} />
       {sourceTarget ? <Link className="mt-2 inline-block text-xs font-medium text-primary hover:underline" href={sourceTarget}>{variant === "composable" ? "打开对应资料" : "返回资料"}</Link> : null}
     </details>
   );
@@ -703,10 +712,6 @@ export function DocumentGroundedAnswerCard({
 }) {
   const canViewTechnical = useCanViewTechnicalDetails();
   const { answer } = envelope;
-  const rawVisuals = (answer.raw_block_matches || []).flatMap((source, index) => source.source_key && !source.source_key.startsWith("visual_page_") ? [{
-    path: `/chat/sessions/${encodeURIComponent(sessionId)}/messages/${encodeURIComponent(envelope.messageId)}/document-sources/${encodeURIComponent(source.source_key)}/citation-visuals`,
-    label: `出处 ${index + 1} · ${source.doc_title || source.document_title || "资料"} · ${sourcePage(source)}`,
-  }] : []);
   const controlledPublication =
     answer.contract_version === "document-source-excerpt-answer/v1"
       ? answer.publication
@@ -850,7 +855,7 @@ export function DocumentGroundedAnswerCard({
             ))}
           </div>
           <ExplanationVerificationDetails publication={controlledExplanation} />
-          <details className="mt-4" open={controlledExplanation.excerpts.some(excerpt => excerpt.page_no && excerpt.source_type !== "label_package") || undefined}>
+          <details className="mt-4">
             <summary className="cursor-pointer text-sm font-medium text-primary">查看核验原文</summary>
             <div className="mt-3 space-y-4">
               {groupEvidenceForDisplay(controlledExplanation, envelope.evidenceDisplay, envelope.messageId).map((group) => (
@@ -979,7 +984,7 @@ export function DocumentGroundedAnswerCard({
             </div>
           ) : null}
           {answer.knowledge_citations.length || answer.raw_block_matches.length ? (
-            <details className="mt-4 border-t border-faint pt-3" open={rawVisuals.length > 0 || undefined}>
+            <details className="mt-4 border-t border-faint pt-3">
               <summary className="cursor-pointer text-sm font-medium text-primary">查看依据</summary>
               <div className="mt-2">
                 {answer.knowledge_citations.flatMap((citation) => citation.source_refs).map((source, index) => (
@@ -1002,7 +1007,6 @@ export function DocumentGroundedAnswerCard({
                     allowFullSource={allowFullSource}
                   />
                 ))}
-                <CitationOriginalImages requests={rawVisuals} />
               </div>
             </details>
           ) : null}
@@ -1087,7 +1091,6 @@ export function DocumentGroundedAnswerCard({
               source={source}
             />
           ))}
-          <CitationOriginalImages requests={rawVisuals} />
         </div>
       ) : null}
 

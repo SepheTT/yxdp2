@@ -18,8 +18,7 @@ import { isPatientRecordReport, patientRecordReportText } from "@/lib/patient-re
 
 import type { CheckItemsReportValue } from "./CheckItemsReport";
 import { buildPacketResultModel, reportSummary } from "./packet-result-model";
-import { CitationOriginalImages, knowledgeVisualRequests } from "@/components/chat/CitationOriginalImages";
-import { EvidenceFloorPanel, evidenceFloorVisualRefs } from "./EvidenceFloorPanel";
+import { EvidenceFloorPanel } from "./EvidenceFloorPanel";
 import { AlertTriangle, FileText } from "lucide-react";
 import type { AuthorResultView, RunStatus, SkillRunDetail } from "@/lib/api";
 import { AnswerSourcesWithPreview } from "@/components/knowledge-sources/AnswerSourcesWithPreview";
@@ -41,8 +40,8 @@ import { PatientRecordReport, PatientRecordVerificationDetails, type PatientReco
 import { UserTableReviewSummary } from './UserTableReviewSummary';
 import { BatchCheckSummary } from './BatchCheckSummary';
 import { RunArtifactDownload, runArtifactDisplayName } from './RunArtifactDownload';
-import { CheckRunnerReport, checkRunnerVisualRows, type CheckRunnerReportValue } from './CheckRunnerReport';
-import { DocumentSectionResult, documentSectionVisualRows } from './DocumentSectionResult';
+import { CheckRunnerReport, type CheckRunnerReportValue } from './CheckRunnerReport';
+import { DocumentSectionResult } from './DocumentSectionResult';
 import {RuntimeLimitDetails, RuntimeLimitNotice} from './RuntimeLimitNotice';
 import {RunStageSummary} from './RunStageSummary';
 import {RunAnswers} from './RunAnswers';
@@ -163,21 +162,10 @@ function RunResultContent({ detail, inlineReviews, sourceOwner, runPurpose, head
     runtime_limits: recordCompletion.runtime_limits?.message?.endsWith(scopeNote)
       ? {...recordCompletion.runtime_limits, message: ''} : recordCompletion.runtime_limits,
   } : recordCompletion;
-  const visualOwner = sourceOwner === undefined ? skillRunKnowledgeSourceOwner(detail.run_id) : sourceOwner;
-  const visualSources = detail.knowledge_grounding?.status === 'used' ? detail.knowledge_grounding.sources : [];
-  const visualsByRef = new Map(visualSources.flatMap((source, index) => knowledgeVisualRequests(visualOwner, [source], [index + 1]).map(request => [source.source_ref, request] as const)));
-  const hasFloor = !composite && !runnerReport && !patientReport && !documentSections;
-  const basisRefs = hasFloor ? new Set(evidenceFloorVisualRefs(evidenceFloor, !!authorView?.evidence_review?.length)) : new Set<string>();
-  const boundPaths = new Set([
-    ...[...basisRefs].flatMap(ref => (ref && visualsByRef.get(ref)?.path) || []),
-    ...(documentSections ? documentSectionVisualRows(documentSections).flat().map(request => request.path) : []),
-    ...(runnerReport ? [...checkRunnerVisualRows(runnerReport, visualsByRef).values()].flat().map(request => request.path) : []),
-  ]);
-  const otherVisuals = [...visualsByRef.values()].filter(request => !boundPaths.has(request.path));
   const reportBody = <>
       {composite ? <WorkflowReportParts trace={detail.workflow_trace} completion={detail.result_completion} />
         : documentSections ? <DocumentSectionResult value={{...(documentSections as Record<string, unknown>),result_completion:detail.result_completion}} />
-        : runnerReport ? <CheckRunnerReport report={{...runnerReport,result_completion:detail.result_completion}} visualsByRef={visualsByRef}/>
+        : runnerReport ? <CheckRunnerReport report={{...runnerReport,result_completion:detail.result_completion}}/>
         : patientReport ? <PatientRecordReport key={detail.run_id} technical={inlineTechnical}
           report={{...patientReport,result_completion:packetSummary ? packetCompletion : originalCompletion}}
           packetPresentation={detail.packet_presentation}
@@ -205,11 +193,12 @@ function RunResultContent({ detail, inlineReviews, sourceOwner, runPurpose, head
   // render must not hide independently stored, still-valid sources.
   const sources = <>
       {!composite && !runnerReport && !patientReport && !documentSections && <EvidenceFloorPanel value={evidenceFloor}
-        compact={!!authorView?.evidence_review?.length} body={reportMarkdown} visualsByRef={visualsByRef} />}
-      <CitationOriginalImages requests={otherVisuals} />
+        compact={!!authorView?.evidence_review?.length} body={reportMarkdown}
+        owner={sourceOwner === undefined ? skillRunKnowledgeSourceOwner(detail.run_id) : sourceOwner} />}
 
       {labelSources ? <>
         <AnswerSources grounding={detail.knowledge_grounding}
+          owner={sourceOwner === undefined ? skillRunKnowledgeSourceOwner(detail.run_id) : sourceOwner}
           onOpenSource={ref => setSelectedSource({runId: sourceRunId, ref})} />
         {selectedLabel && selectedRef ? <SourcePanel id={selectedRef}
           source={{...sourceRefs[selectedRef], refs:selectedLabel.sources.map(source => source.source_ref)}}
@@ -218,7 +207,7 @@ function RunResultContent({ detail, inlineReviews, sourceOwner, runPurpose, head
           onOpenChange={open => {if (!open) setSelectedSource(null);}}
           owner={sourceOwner === undefined ? skillRunKnowledgeSourceOwner(detail.run_id) : sourceOwner}
           sourceRef={selected && !selectedLabel ? selectedRef : null}
-          initialPage={selected?.page_no} docTitle={selected?.document_name} />
+          initialPage={selected?.page_no} docTitle={selected?.document_name} excerpt={selected?.excerpt} />
       </> : <AnswerSourcesWithPreview
         grounding={detail.knowledge_grounding}
         owner={sourceOwner === undefined ? skillRunKnowledgeSourceOwner(detail.run_id) : sourceOwner}
@@ -307,7 +296,7 @@ function RunResultContent({ detail, inlineReviews, sourceOwner, runPurpose, head
   if (legacy && !patientReport && !runnerReport && !documentSections && !detail.report_blueprint_view) {
     return <><RuntimeLimitNotice technical={detail.technical_access} value={publicLimits} />
       <LegacyRunResult {...legacyResultProps} />{answerNotice && <p className="text-sm text-muted-foreground">{answerNotice}</p>}
-      {answerDiagnostics}{reminders}<CitationOriginalImages requests={[...visualsByRef.values()]} /></>;
+      {answerDiagnostics}{reminders}</>;
   }
 
   return (
@@ -341,7 +330,7 @@ function RunResultContent({ detail, inlineReviews, sourceOwner, runPurpose, head
 
       {detail.report_blueprint_view ? <>
         <ReportBlueprintView key={detail.run_id} view={detail.report_blueprint_view} runId={detail.run_id} />
-        <details className="rounded-[10px] border border-faint px-4 py-3" open={visualsByRef.size > 0 || boundPaths.size > 0 || undefined}>
+        <details className="rounded-[10px] border border-faint px-4 py-3">
           <summary className="cursor-pointer text-sm">查看逐项检查与原文</summary>
           <div className="mt-4 space-y-6">{original}</div>
         </details>
@@ -359,7 +348,6 @@ function RunResultContent({ detail, inlineReviews, sourceOwner, runPurpose, head
         {sources}
       </> : original}
 
-      {decision && !authorView && !detail.report_blueprint_view && <CitationOriginalImages requests={[...visualsByRef.values()]} />}
       {answerNotice && (hasOutput || !detail.error) && <p className="text-sm text-muted-foreground">{answerNotice}</p>}
       {answerDiagnostics}
       {reminders}
@@ -388,7 +376,7 @@ function RunResultContent({ detail, inlineReviews, sourceOwner, runPurpose, head
       {detail.platform_context ? <PlatformContextSection context={detail.platform_context} /> : null}
       {!composite && authorView ? <>
         {/* The run's own result stays one click away; when it could not be arranged, it is what the reader needs. */}
-        <details className="rounded-[10px] border border-faint px-4 py-3" open={(authorView.organized === false && !noUsableResult) || visualsByRef.size > 0 || boundPaths.size > 0} data-testid="original-record">
+        <details className="rounded-[10px] border border-faint px-4 py-3" open={authorView.organized === false && !noUsableResult} data-testid="original-record">
           <summary className="cursor-pointer text-sm text-muted-foreground">{noUsableResult ? "模型原始输出（未核实，仅供排查）"
             : authorView.organized === false ? "这次没能整理成报告，下面是整理前的内容"
             : packetSummary ? "查看逐项检查与原文" : hostSealedReport ? "查看原文出处" : "查看整理前的内容"}{inlineReviews && authorView.organized !== false && "（含逐条复核）"}</summary>

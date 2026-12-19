@@ -200,16 +200,14 @@ import {
   type DocumentInteractionMode,
   effectiveDocumentContext,
 } from "@/lib/document-grounded-chat";
-import { CitationOriginalImages, knowledgeVisualRequests, type CitationVisualRequest } from "./CitationOriginalImages";
-import { checkRunnerVisualRows } from "@/components/skill-run/CheckRunnerReport";
 import { AnswerSourcesWithPreview } from "@/components/knowledge-sources/AnswerSourcesWithPreview";
 import { KnowledgeSourcePreviewDialog } from "@/components/knowledge-sources/KnowledgeSourcePreviewDialog";
 import { chatKnowledgeSourceOwner, runSkillResultKnowledgeSourceOwner, type KnowledgeSourceOwner } from "@/lib/knowledge-source-preview";
 import {
   bindLiveKnowledgeGrounding,
   boundKnowledgeGroundingFromMessage,
+  formatKnowledgeExcerpt,
   knowledgeSourceForRef,
-  knowledgeSourcesInCitationOrder,
   type BoundKnowledgeGrounding,
   type KnowledgeGrounding,
 } from "@/lib/knowledge-grounding";
@@ -3620,31 +3618,7 @@ export const MessageBubble = React.memo(function MessageBubble({
     return undefined;
   })();
 
-  // The turn card may consume a run_skill block, including pinned history.
-  // Its adopted references still belong to the saved run, not the message.
-  const runVisualsByReport = new Map<string, Map<string, CitationVisualRequest>>();
-  const runVisuals: CitationVisualRequest[] = [];
-  const boundRunPaths = new Set<string>();
-  const showTurnCard = !isUser && !isSourceQaTurn && !documentAnswerEnvelope && turnView.kind !== "plain";
-  for (const block of messageBlocks) {
-    if (isUser || block.type !== "tool" || block.invocation.toolName !== "run_skill" || !isCompleteToolBlock(block)) continue;
-    const result = parseRunSkillResult(block.invocation.result);
-    const owner = runSkillResultKnowledgeSourceOwner(result);
-    const byRef = new Map(knowledgeSourcesInCitationOrder(result?.knowledge_grounding).flatMap((source, index) =>
-      source ? knowledgeVisualRequests(owner, [source], [index + 1]).map(request => [source.source_ref, request] as const) : []));
-    runVisuals.push(...byRef.values());
-    const key = `${block.invocation.toolCallId}:check-runner-report`;
-    const report = showTurnCard && !promotedCapabilitySelection && !composableEvidenceActionsEnvelope
-      && turnView.primaryContent.kind !== "failure" && turnView.checkRunnerReports?.find(item => item.key === key);
-    if (report) {
-      runVisualsByReport.set(key, byRef);
-      for (const row of checkRunnerVisualRows(report.report, byRef).values()) {
-        for (const request of row) boundRunPaths.add(request.path);
-      }
-    }
-  }
-
-  const turnCardNode = showTurnCard ? (
+  const turnCardNode = !isUser && !isSourceQaTurn && !documentAnswerEnvelope && turnView.kind !== "plain" ? (
     <AssistantTurnCard
       key={`${message.id}:assistant-turn`}
       view={piDeliveryPending && turnView.status === "success" ? {
@@ -3665,8 +3639,12 @@ export const MessageBubble = React.memo(function MessageBubble({
       piExperience={isPiDefaultAgentTurn}
       knowledgeGrounding={isPiDefaultAgentTurn ? knowledgeGrounding : null}
       sourceOwner={knowledgeSourceOwner}
-      runVisualsByReport={runVisualsByReport}
-      onSelectKnowledgeSource={setSelectedKnowledgeSourceRef}
+      onSelectKnowledgeSource={ref => {
+        const source = knowledgeSourceForRef(knowledgeGrounding, ref);
+        if (source?.page_no && !source.document_id.startsWith("label:") && knowledgeSourceOwner)
+          setPreviewKnowledgeSourceRef(ref);
+        else setSelectedKnowledgeSourceRef(ref);
+      }}
     />
   ) : null;
 
@@ -3839,14 +3817,10 @@ export const MessageBubble = React.memo(function MessageBubble({
               <>
                 {reviewedComposableBody ?? renderedMessageBlocks}
                 {!isUser && !isPiDefaultAgentTurn && !usesGroundedMarkdown ? (
-                  <>
-                    <AnswerSourcesWithPreview grounding={knowledgeGrounding} owner={knowledgeSourceOwner} />
-                    <CitationOriginalImages requests={knowledgeGrounding?.status === "used" ? knowledgeVisualRequests(knowledgeSourceOwner, knowledgeGrounding.sources) : []} />
-                  </>
+                  <AnswerSourcesWithPreview grounding={knowledgeGrounding} owner={knowledgeSourceOwner} />
                 ) : null}
               </>
             )}
-            <CitationOriginalImages requests={runVisuals.filter(request => !boundRunPaths.has(request.path))} />
             {!isUser && !sourceQa && !documentAnswerEnvelope && !composableEvidenceActionsEnvelope
               && ((message as any).answerMode === "enhanced" || answerDisplay?.mode === "enhanced") && !!message.content
               && <EnhancedVerificationStatus verification={answerDisplay?.verification} />}
@@ -3892,6 +3866,7 @@ export const MessageBubble = React.memo(function MessageBubble({
           onOpenChange={(open) => { if (!open) setPreviewKnowledgeSourceRef(null); }}
           owner={knowledgeSourceOwner}
           sourceRef={previewKnowledgeSourceRef}
+          excerpt={previewKnowledgeSource?.excerpt ? formatKnowledgeExcerpt(previewKnowledgeSource.excerpt) : undefined}
           initialPage={previewKnowledgeSource?.page_no}
           docTitle={previewKnowledgeSource?.document_name}
         />

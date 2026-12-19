@@ -18,12 +18,12 @@ from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
 from functools import partial
 from pathlib import Path
-from typing import Any, AsyncGenerator, List, Optional
+from typing import Literal, Any, AsyncGenerator, List, Optional
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request, Response
 from fastapi.responses import StreamingResponse
 
-from app.api.deps import get_current_user, get_db, get_user_id
+from app.api.deps import get_current_user, get_current_user_short, get_db, get_user_id
 
 from app.core.config import get_settings
 from app.core.storage import FileResolverError, StorageKeyError, require_local_path, resolve_file_reference_path
@@ -3898,31 +3898,28 @@ def api_download_chat_knowledge_source(
         headers={
             "Cache-Control": "private, no-cache",
             "ETag": resolved.etag,
+            "X-Source-File-Sha256": str(resolved.file_sha256 or "").removeprefix("sha256:"),
             "Content-Disposition": _chat_knowledge_source_disposition(resolved.original_name),
         },
     )
 
 
-@router.get("/sessions/{session_id}/messages/{message_id}/knowledge-sources/{source_ref}/citation-visuals")
-@router.get("/sessions/{session_id}/messages/{message_id}/knowledge-sources/{source_ref}/citation-visuals/{image_id}")
-def api_chat_knowledge_citation_visuals(session_id: str, message_id: str, source_ref: str,
-                                        image_id: str | None = None, full_page: bool = False,
-                                        current_user: CurrentUser = Depends(get_current_user)):
-    from app.services.citation_visual_service import prepare_for_view, visual_response
+@router.get("/sessions/{session_id}/messages/{message_id}/knowledge-sources/{source_ref}/citation-location")
+def api_chat_knowledge_citation_location(session_id: str, message_id: str, source_ref: str,
+                                         current_user: CurrentUser = Depends(get_current_user_short)):
+    from app.services.citation_location_service import prepare_for_view, citation_location
     with get_conn() as conn:
         resolved = _resolve_chat_message_knowledge_source_or_404(
             conn, session_id=session_id, message_id=message_id, source_ref=source_ref, current_user=current_user)
         citation = prepare_for_view(conn, resolved.citation_pointer or {}, current_user, resolved=resolved)
         conn.rollback()
-    return visual_response(citation, image_id, full_page)
+    return citation_location(citation)
 
 
-@router.get("/sessions/{session_id}/messages/{message_id}/controlled-publications/{publication_hash}/sources/{source_ref}/citation-visuals")
-@router.get("/sessions/{session_id}/messages/{message_id}/controlled-publications/{publication_hash}/sources/{source_ref}/citation-visuals/{image_id}")
-def api_controlled_citation_visuals(session_id: str, message_id: str, publication_hash: str, source_ref: str,
-                                   image_id: str | None = None, full_page: bool = False,
-                                   current_user: CurrentUser = Depends(get_current_user)):
-    from app.services.citation_visual_service import prepare_for_view, visual_response
+@router.get("/sessions/{session_id}/messages/{message_id}/controlled-publications/{publication_hash}/sources/{source_ref}/{action}")
+def api_controlled_citation_original(session_id: str, message_id: str, publication_hash: str, source_ref: str, action: Literal["meta", "download", "citation-location"],
+                                  current_user: CurrentUser = Depends(get_current_user_short)):
+    from app.services.citation_location_service import prepare_for_view, original_meta, original_download, citation_location
     with get_conn() as conn:
         _require_session_owner(conn, session_id, current_user.user_id)
         publications = _validated_controlled_publications(conn, session_id, message_id, current_user)
@@ -3934,15 +3931,15 @@ def api_controlled_citation_visuals(session_id: str, message_id: str, publicatio
         doc = excerpt.get('document') or publication.get('document') or {}
         citation = prepare_for_view(conn, {**doc, **excerpt}, current_user)
         conn.rollback()
-    return visual_response(citation, image_id, full_page)
+    if action == "citation-location":
+        return citation_location(citation)
+    return original_meta(citation) if action == "meta" else original_download(citation)
 
 
-@router.get("/sessions/{session_id}/messages/{message_id}/document-sources/{source_key}/citation-visuals")
-@router.get("/sessions/{session_id}/messages/{message_id}/document-sources/{source_key}/citation-visuals/{image_id}")
-def api_document_citation_visuals(session_id: str, message_id: str, source_key: str,
-                                 image_id: str | None = None, full_page: bool = False,
-                                 current_user: CurrentUser = Depends(get_current_user)):
-    from app.services.citation_visual_service import prepare_for_view, visual_response
+@router.get("/sessions/{session_id}/messages/{message_id}/document-sources/{source_key}/{action}")
+def api_document_citation_original(session_id: str, message_id: str, source_key: str, action: Literal["meta", "download", "citation-location"],
+                                  current_user: CurrentUser = Depends(get_current_user_short)):
+    from app.services.citation_location_service import prepare_for_view, original_meta, original_download, citation_location
     with get_conn() as conn:
         _require_session_owner(conn, session_id, current_user.user_id)
         original = _validated_document_answer_source(conn, session_id, message_id, source_key, current_user)
@@ -3960,7 +3957,9 @@ def api_document_citation_visuals(session_id: str, message_id: str, source_key: 
                 citation = prepare_for_view(conn, {**match, 'page_no': original.get('page_no')},
                                             current_user, structural_source=True)
         conn.rollback()
-    return visual_response(citation, image_id, full_page)
+    if action == "citation-location":
+        return citation_location(citation)
+    return original_meta(citation) if action == "meta" else original_download(citation)
 
 
 def _chat_knowledge_source_disposition(original_name: str) -> str:
@@ -4318,17 +4317,17 @@ def api_source_qa_source(session_id: str, turn_id: str, source_id: str,
                 **(public_metadata(source) if source.get('source_type') == 'label_package' else {})}
 
 
-@router.get("/sessions/{session_id}/source-qa/{turn_id}/sources/{source_id}/citation-visuals")
-@router.get("/sessions/{session_id}/source-qa/{turn_id}/sources/{source_id}/citation-visuals/{image_id}")
-def api_source_qa_citation_visuals(session_id: str, turn_id: str, source_id: str,
-                                  image_id: str | None = None, full_page: bool = False,
-                                  current_user: CurrentUser = Depends(get_current_user)):
-    from app.services.citation_visual_service import prepare_for_view, visual_response
+@router.get("/sessions/{session_id}/source-qa/{turn_id}/sources/{source_id}/{action}")
+def api_source_qa_citation_original(session_id: str, turn_id: str, source_id: str, action: Literal["meta", "download", "citation-location"],
+                                  current_user: CurrentUser = Depends(get_current_user_short)):
+    from app.services.citation_location_service import prepare_for_view, original_meta, original_download, citation_location
     with get_conn() as conn:
         source = _validated_source_qa_unit(conn, session_id, turn_id, source_id, current_user)
         citation = prepare_for_view(conn, source, current_user)
         conn.rollback()
-    return visual_response(citation, image_id, full_page)
+    if action == "citation-location":
+        return citation_location(citation)
+    return original_meta(citation) if action == "meta" else original_download(citation)
 
 
 @router.get("/sessions/{session_id}/messages/{message_id}/evidence-sources/{source_ref}")

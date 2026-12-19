@@ -11,7 +11,7 @@
  * resolver-backed wrappers in `api.ts`.
  */
 import {
-  ApiRequestError,
+  API_BASE, userHeaders, ApiRequestError,
   downloadChatMessageKnowledgeSource,
   downloadGeneralRunKnowledgeSource,
   downloadSkillRunKnowledgeSource,
@@ -30,7 +30,56 @@ export type KnowledgeSourceOwner =
   /** Generic run, via `/general-tasks`. */
   | { runtime: "general_run"; runId: string }
   /** The same generic run, via the unified `/skill-runs` mirror. */
-  | { runtime: "skill_run"; runId: string };
+  | { runtime: "skill_run"; runId: string }
+  | { runtime: "citation"; path: string };
+
+export type CitationLocation = {
+  suggest_review: boolean;
+  citation_location?: {
+    source_file_sha256: string;
+    complete: boolean;
+    pages: Array<{
+      page_no: number;
+      complete: boolean;
+      geometry?: {width: number; height: number; rotation: number; cropbox: number[]; cropbox_size: number[]; pdf_view?: number[]} | null;
+      boxes: Array<{bbox: [number, number, number, number]; role: "citation" | "header"}>;
+    }>;
+  } | null;
+};
+
+const enc = encodeURIComponent;
+export function sourceQaCitationOwner(sessionId: string, turnId: string): KnowledgeSourceOwner {
+  return {runtime: "citation", path: "/chat/sessions/" + enc(sessionId) + "/source-qa/" + enc(turnId) + "/sources"};
+}
+export function controlledCitationOwner(sessionId: string, messageId: string, publicationHash: string): KnowledgeSourceOwner {
+  return {runtime: "citation", path: "/chat/sessions/" + enc(sessionId) + "/messages/" + enc(messageId)
+    + "/controlled-publications/" + enc(publicationHash) + "/sources"};
+}
+export function documentCitationOwner(sessionId: string, messageId: string): KnowledgeSourceOwner {
+  return {runtime: "citation", path: "/chat/sessions/" + enc(sessionId) + "/messages/" + enc(messageId) + "/document-sources"};
+}
+
+function citationUrl(owner: KnowledgeSourceOwner, ref: string, action: string) {
+  if (owner.runtime === "citation") return API_BASE + owner.path + "/" + enc(ref) + "/" + action;
+  const download = knowledgeSourceDownloadUrl(owner, ref);
+  return download.replace(/\/download$/, "/" + action);
+}
+
+async function citationJson<T>(url: string): Promise<T> {
+  const response = await fetch(url, {headers: userHeaders(), cache: "no-store"});
+  if (!response.ok) throw new ApiRequestError(response.status, "原文暂不可查看");
+  const result = await response.json();
+  return result.data ?? result;
+}
+
+export function citationLocationUrl(owner: KnowledgeSourceOwner, ref: string) {
+  return citationUrl(owner, ref, "citation-location");
+}
+
+export function fetchCitationLocation(owner: KnowledgeSourceOwner, ref: string) {
+  return citationJson<CitationLocation>(citationLocationUrl(owner, ref));
+}
+
 
 /** A missing original is a normal outcome, not an error to surface as a stack. */
 export const SOURCE_UNAVAILABLE_TEXT = "原文已不可用";
@@ -89,6 +138,7 @@ export async function fetchKnowledgeSourceMeta(
   owner: KnowledgeSourceOwner,
   sourceRef: string,
 ): Promise<KnowledgeSourceMeta> {
+  if (owner.runtime === "citation") return citationJson<KnowledgeSourceMeta>(citationUrl(owner, sourceRef, "meta"));
   if (owner.runtime === "chat") {
     return getChatMessageKnowledgeSourceMeta(owner.sessionId, owner.messageId, sourceRef);
   }
@@ -102,6 +152,7 @@ export function knowledgeSourceDownloadUrl(
   owner: KnowledgeSourceOwner,
   sourceRef: string,
 ): string {
+  if (owner.runtime === "citation") return citationUrl(owner, sourceRef, "download");
   if (owner.runtime === "chat") {
     return getChatMessageKnowledgeSourceDownloadUrl(owner.sessionId, owner.messageId, sourceRef);
   }
@@ -115,6 +166,17 @@ export async function downloadKnowledgeSource(
   owner: KnowledgeSourceOwner,
   sourceRef: string,
 ): Promise<void> {
+  if (owner.runtime === "citation") {
+    const response = await fetch(knowledgeSourceDownloadUrl(owner, sourceRef), {headers: userHeaders(), cache: "no-store"});
+    if (!response.ok) throw new ApiRequestError(response.status, "原文暂不可查看");
+    const url = URL.createObjectURL(await response.blob());
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = "原文.pdf";
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+    return;
+  }
   if (owner.runtime === "chat") {
     return downloadChatMessageKnowledgeSource(owner.sessionId, owner.messageId, sourceRef);
   }

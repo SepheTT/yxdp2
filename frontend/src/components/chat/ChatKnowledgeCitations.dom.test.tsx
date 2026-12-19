@@ -1,13 +1,25 @@
 import assert from "node:assert/strict";
 import { afterEach, test } from "node:test";
 import React from "react";
-import "./entry-audit-test-support";
+import { mock } from "./entry-audit-test-support";
 import type { KnowledgeGrounding } from "@/lib/knowledge-grounding";
 import type { KnowledgeSourceOwner } from "@/lib/knowledge-source-preview";
 
 const { render, screen, within, cleanup, fireEvent } =
   require("@testing-library/react") as typeof import("@testing-library/react");
+mock("next/dynamic", { __esModule: true, default: () => function PdfDrawing({ initialPage }: { initialPage: number }) {
+  return <div>PDF page {initialPage}</div>;
+} });
 const { MessageBubble } = require("./ChatView") as typeof import("./ChatView");
+const requests: string[] = [];
+globalThis.fetch = async input => {
+  const url = String(input);
+  requests.push(url);
+  if (url.endsWith("/citation-location")) return Response.json({ suggest_review: true, citation_location: null });
+  if (url.endsWith("/meta")) return Response.json({ preview_supported: "pdf", original_name: "合成指导说明.pdf" });
+  if (url.endsWith("/download")) return new Response(new Blob(["synthetic PDF"]));
+  throw new Error("unexpected request");
+};
 
 const grounding: KnowledgeGrounding = {
   status: "used",
@@ -33,40 +45,48 @@ function show(content: string, options: { fast?: boolean; owner?: KnowledgeSourc
   />);
 }
 
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  requests.length = 0;
+});
 
-test("ordinary KB answer renders all bound excerpts inline and omits the footer", () => {
+test("ordinary KB answer opens the selected original page directly and omits the footer", async () => {
   show("第一句 [1]，第二句 [2]，第三句 [3]。", { owner });
   const citations = screen.getAllByTestId("pi-inline-citation");
   assert.equal(citations.length, 3);
   assert.equal(screen.queryByTestId("answer-sources"), null);
+  assert.ok(!requests.some(url => url.endsWith("/download")));
   fireEvent.click(citations[1]);
-  const detail = within(screen.getByTestId("inline-citation-excerpt"));
+  const detail = within(screen.getByTestId("knowledge-source-preview-dialog"));
   assert.ok(detail.getByText("第 2 条原文内容。"));
-  assert.ok(detail.getByText("合成指导说明 · 第 2 页"));
-  assert.ok(detail.getByRole("button", { name: "查看文件" }));
+  assert.ok(await detail.findByText("PDF page 2"));
+  assert.ok(detail.getByRole("button", { name: "下载原文件" }));
+  assert.ok(requests.some(url => url.endsWith("/messages/message/knowledge-sources/source-2/download")));
+  assert.ok(requests.filter(url => url.endsWith("/download")).length === 1);
   assert.equal(screen.queryByText(/application\/octet-stream/), null);
 });
 
 test("citation preview hides a list marker and keeps a signed value", () => {
   const view = show("合成说明 [1]", {owner, sourceExcerpt:"- 来自原文的说明"});
   fireEvent.click(screen.getByTestId("pi-inline-citation"));
-  assert.equal(screen.getByTestId("inline-citation-excerpt").querySelector("blockquote")?.textContent, "来自原文的说明");
+  assert.equal(screen.getByTestId("knowledge-source-preview-dialog").querySelector("blockquote")?.textContent, "来自原文的说明");
   view.unmount();
   show("合成说明 [1]", {owner, sourceExcerpt:"- 2 mmol/L"});
   fireEvent.click(screen.getByTestId("pi-inline-citation"));
-  assert.equal(screen.getByTestId("inline-citation-excerpt").querySelector("blockquote")?.textContent, "- 2 mmol/L");
+  assert.equal(screen.getByTestId("knowledge-source-preview-dialog").querySelector("blockquote")?.textContent, "- 2 mmol/L");
 });
 
-test("a fast answer without inline references keeps all three sources available", () => {
+test("a fast answer without inline references keeps all three sources available", async () => {
   show("第一句没有标号。这里的 `[1]` 是代码，[*[2]*](#fixture) 是链接。", { fast: true, owner });
   assert.equal(screen.queryByTestId("pi-inline-citation"), null);
   const footer = within(screen.getByTestId("answer-sources"));
   assert.equal(footer.getAllByTestId("answer-source-chip").length, 3);
+  assert.ok(!requests.some(url => url.endsWith("/download")));
   fireEvent.click(footer.getByRole("button", { name: /查看引用 3/ }));
-  const detail = within(screen.getByTestId("answer-source-detail"));
+  const detail = within(screen.getByTestId("knowledge-source-preview-dialog"));
   assert.ok(detail.getByText("第 3 条原文内容。"));
-  assert.ok(detail.getByRole("button", { name: "查看文件" }));
+  assert.ok(await detail.findByText("PDF page 3"));
+  assert.ok(requests.some(url => url.endsWith("/messages/message/knowledge-sources/source-3/download")));
 });
 
 test("partially cited answers keep the remaining sources and never offer file access without an owner", () => {

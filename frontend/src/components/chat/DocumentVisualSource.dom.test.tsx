@@ -1,6 +1,5 @@
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
-import { readFileSync } from "node:fs";
 import React from "react";
 import { JSDOM } from "jsdom";
 import type { DocumentAnswerEnvelope } from "@/lib/document-grounded-chat";
@@ -20,7 +19,7 @@ const envelope = {messageId: "m", answer: {contract_version: "document_visual_pa
 
 async function main() {
   const {render, fireEvent, waitFor, cleanup} = await import("@testing-library/react");
-  const {DocumentGroundedAnswerCard, ComposableEvidenceActions} = await import("./DocumentGroundedAnswer");
+  const {DocumentGroundedAnswerCard} = await import("./DocumentGroundedAnswer");
   for (const mode of ["figure", "pdf", "scope-denied", "hash-mismatch"] as const) {
     const urls: string[] = [];
     const bytes = new Uint8Array([1, 2, 3]);
@@ -56,42 +55,6 @@ async function main() {
     assert.ok(urls.every(url => !url.includes("model-forged-file")));
     cleanup();
   }
-  const paths: string[] = [];
-  const png = new Uint8Array([137,80,78,71]);
-  const sha256 = createHash('sha256').update(png).digest('hex');
-  globalThis.fetch = async input => {
-    const path = String(input); paths.push(path);
-    if (path.endsWith('/citation-visuals')) return Response.json({state:'required',pages:[{
-      image_id:'one-frame',page_no:5,kind:'full_page',width:100,height:200,sha256,full_page_allowed:true,full_page_sha256:sha256,
-    }]});
-    return new Response(png,{headers:{'Content-Type':'image/png'}});
-  };
-  const rawEnvelope = {...envelope,answer:{...envelope.answer,contract_version:'default_agent_kb_decision_v2',raw_block_matches:[
-    {source_key:'raw_'+'a'.repeat(32),page_no:5,doc_title:'资料甲',quote_text:'原文一'},
-    {source_key:'raw_'+'b'.repeat(32),page_no:5,doc_title:'资料甲',quote_text:'原文二'},
-  ]}} as unknown as DocumentAnswerEnvelope;
-  const raw = render(<DocumentGroundedAnswerCard sessionId="s" envelope={rawEnvelope} feedbackEnabled={false} allowFullSource={false}/>);
-  await waitFor(()=>assert.equal(raw.container.querySelectorAll('figure img').length,1));
-  assert.ok(raw.container.querySelector('figure')?.closest('details')?.open);
-  assert.match(raw.container.querySelector('figcaption')?.textContent || '',/整页缩略.*出处 1.*出处 2/);
-  assert.equal(paths.filter(path=>path.endsWith('/citation-visuals')).length,2);
-  assert.ok(paths.every(path=>path.includes('/messages/m/document-sources/raw_')));
-  fireEvent.click(raw.getByRole('button',{name:'查看整页'}));
-  await waitFor(()=>assert.ok(raw.getByRole('img',{name:'第 5 页完整原图'})));
-  assert.ok(paths.some(path=>path.endsWith('?full_page=true')));
-  cleanup();
-  paths.length = 0;
-  const fixture = JSON.parse(readFileSync('../backend/tests/fixtures/chat_evidence_reading_lprd.json','utf8'));
-  const publication = {...fixture.publication,status:'published',mode:'controlled_limited_source_explanation'};
-  const controlled = {messageId:fixture.message_id,evidenceDisplay:[fixture.expected],publications:[publication],answer:{
-    contract_version:'document-source-excerpt-answer/v1',answer_status:'answered',publication,knowledge_citations:[],raw_block_matches:[],
-  }} as DocumentAnswerEnvelope;
-  const published = render(<ComposableEvidenceActions sessionId="s" envelope={controlled}/>);
-  await waitFor(()=>assert.equal(paths.filter(path=>path.endsWith('/citation-visuals')).length,publication.excerpts.length));
-  const expected = publication.excerpts.map((excerpt:{source_ref:string})=>`/messages/${fixture.message_id}/controlled-publications/${encodeURIComponent(publication.publication_hash)}/sources/${encodeURIComponent(excerpt.source_ref)}/citation-visuals`);
-  assert.deepEqual(paths.filter(path=>path.endsWith('/citation-visuals')).map(path=>path.slice(path.indexOf('/messages/'))).sort(),expected.sort());
-  assert.ok(published.getAllByTestId('composable-evidence-group').every(group=>group.hasAttribute('open')));
-  cleanup();
   console.log("visual source: image, original PDF, ACL/version refusal and image-hash mismatch passed");
 }
 main().catch(error => {console.error(error);process.exitCode = 1;});

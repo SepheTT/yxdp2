@@ -962,8 +962,7 @@ class SkillRunsKnowledgeSourceMirrorTest(unittest.TestCase):
             {
                 "/skill-runs/{run_id}/knowledge-sources/{source_ref}/meta",
                 "/skill-runs/{run_id}/knowledge-sources/{source_ref}/download",
-                "/skill-runs/{run_id}/knowledge-sources/{source_ref}/citation-visuals",
-                "/skill-runs/{run_id}/knowledge-sources/{source_ref}/citation-visuals/{image_id}",
+                "/skill-runs/{run_id}/knowledge-sources/{source_ref}/citation-location",
             },
         )
         for path, route in routes.items():
@@ -974,7 +973,7 @@ class SkillRunsKnowledgeSourceMirrorTest(unittest.TestCase):
                     "_require_general_engine", [dep.call.__name__ for dep in deps]
                 )
                 self.assertEqual([_min_role(dep.call) for dep in deps if _min_role(dep.call)],
-                                 ["viewer"])
+                                 [] if path.endswith("/citation-location") else ["viewer"])
 
 
 if __name__ == "__main__":

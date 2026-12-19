@@ -149,29 +149,6 @@ async function main(){
   await waitFor(()=>assert.ok((plain.container.textContent||'').includes('合成纯文字结果')));
   assert.equal(plain.container.querySelector('[data-testid="check-runner-report"]'),null);
   cleanup();
-  const originalFetch = globalThis.fetch;
-  const png = new Blob([new Uint8Array([137,80,78,71])], {type:'image/png'});
-  const digest = Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256', await png.arrayBuffer())), value => value.toString(16).padStart(2,'0')).join('');
-  const paths: string[] = [];
-  globalThis.fetch = async (input,init) => {
-    const path = String(input);
-    if (!path.includes('/citation-visuals')) return originalFetch(input,init);
-    paths.push(path);
-    return path.endsWith('/citation-visuals') ? Response.json({state:'required',pages:[{image_id:'check-crop',page_no:3,kind:'crop',width:100,height:50,sha256:digest,full_page_allowed:false}]}) : new Response(png);
-  };
-  const withBasis = {...toolResult('basis-run'),knowledge_grounding:{status:'used',scope:'synthetic',sources:[{source_ref:'src-1',source_kind:'kb',document_id:'doc-one',document_name:'合成资料一',locator_kind:'chunk',page_no:3,usage:'formal_evidence'}]}};
-  const basis = mount([{id:'a-basis',role:'assistant',content:summary,parts:[
-    {type:'tool-invocation',toolInvocation:{toolCallId:'pinned-basis',toolName:'run_skill',args:{},state:'result',result:JSON.stringify(withBasis)}},
-    {type:'text',text:summary},
-  ]}]);
-  await waitFor(()=>assert.equal(basis.container.querySelectorAll('figure img').length,1));
-  const figure = basis.container.querySelector('figure')!;
-  assert.ok(figure.closest('[data-testid="check-runner-report"]'));
-  assert.ok(figure.closest('article')?.querySelector('details')?.open);
-  assert.equal(paths.filter(path=>path.endsWith('/citation-visuals')).length,1);
-  assert.ok(paths[0].includes('/skill-runs/basis-run/knowledge-sources/src-1/'));
-  cleanup();
-  globalThis.fetch = originalFetch;
   console.log('Check runner chat DOM: legacy reload, live stream, recovered result and plain output passed');
 }
 main().catch(error=>{console.error(error);process.exitCode=1});

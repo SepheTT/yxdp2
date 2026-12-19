@@ -1,8 +1,8 @@
 "use client";
+import { CitationReviewNotice } from "@/components/knowledge-sources/CitationReviewNotice";
 import {ItemReviewControl} from '@/components/result-view/ItemReviews';
 import {CheckCompletion} from "./CheckCompletion";
 import type {CheckCompletionValue} from "@/lib/check-result-completion";
-import { CitationOriginalImages, type CitationVisualRequest } from "@/components/chat/CitationOriginalImages";
 import {resultVisibility, resultVisibilityNotice, type ResultDisplay} from "@/lib/result-visibility";
 
 import {useState} from 'react';
@@ -51,28 +51,11 @@ function gapText(gap: BasisGap) {
   return `${gap.module_label}：${gap.reason_label}${gap.reason_label==='其他原因' ? `（${gap.reason_code}）` : ''}`;
 }
 
-export function checkRunnerVisualRows(report: CheckRunnerReportValue, visualsByRef?: Map<string, CitationVisualRequest>) {
-  // Invalid historical reports remain the responsibility of the existing
-  // report error boundary; independent adopted sources can still be shown.
-  if (!visualsByRef?.size || !Array.isArray(report.cells) || !Array.isArray(report.basis)
-    || report.cells.some(cell => !cell || typeof cell !== 'object')
-    || report.basis.some(basis => !basis || typeof basis !== 'object')) return new Map<Cell, CitationVisualRequest[]>();
-  const seen = new Set<string>();
-  const {shown: cells} = resultVisibility(report.cells, report.display);
-  return new Map(cells.map(cell => [cell, report.basis.flatMap(b => {
-    const visual = visualsByRef?.get(b.source_ref);
-    if (!Array.isArray(cell.basis_ids) || !cell.basis_ids.includes(b.basis_id) || !visual || seen.has(visual.path)) return [];
-    seen.add(visual.path);
-    return [visual];
-  })]));
-}
-
-export function CheckRunnerReport({report, frozenRefs, initialView = "report", onCorrection, visualsByRef}: {report: CheckRunnerReportValue; frozenRefs?: Record<string, FrozenRef>; initialView?: "report" | "checklist"; onCorrection?: () => void; visualsByRef?: Map<string, CitationVisualRequest>}) {
+export function CheckRunnerReport({report, frozenRefs, initialView = "report", onCorrection}: {report: CheckRunnerReportValue; frozenRefs?: Record<string, FrozenRef>; initialView?: "report" | "checklist"; onCorrection?: () => void}) {
   const [selected,setSelected]=useState<string | null>(null);
   const checks=Object.fromEntries(report.checks.map(c=>[c.check_id,c.label]));
   const units=Object.fromEntries(report.units.map(u=>[u.unit_id,u]));
   const {shown: cells, counts} = resultVisibility(report.cells, report.display);
-  const visualRows = checkRunnerVisualRows(report, visualsByRef);
   const notice = !report.result_completion?.can_claim_clear && !counts.issue && !counts.manual_required && !counts.not_checked ? "" : resultVisibilityNotice(counts, report.cells.length);
   function gaps(cell: Cell) {
     return (report.basis_gap_details || []).filter(g=>g.unit_id===cell.target_id || cell.unit_ids.includes(g.unit_id)
@@ -81,8 +64,7 @@ export function CheckRunnerReport({report, frozenRefs, initialView = "report", o
   function sources(cell: Cell) {
     const ids=[...new Set([cell.target_id,...cell.unit_ids])];
     const originals=units[cell.target_id] ? ids.flatMap(id=>units[id] ? [units[id]] : []) : report.units;
-    const visuals = visualRows.get(cell) || [];
-    return <><details className="mt-2" open={visuals.length ? true : undefined}><summary className="cursor-pointer text-primary">查看出处</summary>
+    return <details className="mt-2"><summary className="cursor-pointer text-primary">查看出处</summary>
       {cell.gap==='source_unresolved' && <p>未能找到对应原文，请人工核对。</p>}
       {originals.map(unit=><div key={unit.unit_id}>{sourceMatches(report,unit,frozenRefs)
         ? <><p>{unit.source.sheet} · 第{unit.source.row}行{unit.source.item_index ? ` · 识别出的第 ${unit.source.item_index} 条` : ''}</p><blockquote className="whitespace-pre-wrap">{unit.text}</blockquote></>
@@ -90,12 +72,15 @@ export function CheckRunnerReport({report, frozenRefs, initialView = "report", o
       {report.basis.filter(b=>cell.basis_ids.includes(b.basis_id)).map(b=><div key={b.basis_id} className="space-y-2">
         <p>{b.title}{b.page_no ? ` · 第${b.page_no}页` : ''}</p>
         <blockquote className="whitespace-pre-wrap">{b.text}</blockquote>
-        {['skill_kb','hospital'].includes(b.locator.provider || '') && <Button size="sm" variant="outline" onClick={()=>setSelected(b.source_ref)}>查看更多原文</Button>}
+        {['skill_kb','hospital'].includes(b.locator.provider || '') && <>
+          <Button size="sm" variant="outline" onClick={()=>setSelected(b.source_ref)}>查看更多原文</Button>
+          <CitationReviewNotice owner={skillRunKnowledgeSourceOwner(report.binding.run_id)} sourceRef={b.source_ref} page={b.page_no}/>
+        </>}
       </div>)}
       {report.pairs.filter(p=>cell.pair_ids.includes(p.pair_id)).map(p=><div key={p.pair_id}>
         <p>{p.status_label} · {p.level_label}</p><blockquote className="whitespace-pre-wrap">{p.mechanism}</blockquote><p>{p.source}</p>
       </div>)}
-    </details><CitationOriginalImages requests={visuals} /></>;
+    </details>;
   }
   return <div className="space-y-4" data-testid="check-runner-report">
     <CheckCompletion value={report.result_completion} />

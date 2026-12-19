@@ -2434,7 +2434,7 @@ class DocumentGroundedChatServiceTests(unittest.TestCase):
         self.assertFalse(hasattr(chat_api, "api_document_feedback"))
         feedback_source = inspect.getsource(chat_api.api_set_document_feedback)
         source_detail_source = inspect.getsource(chat_api.api_get_document_answer_source)
-        visual_source = inspect.getsource(chat_api.api_document_citation_visuals)
+        visual_source = inspect.getsource(chat_api.api_document_citation_original)
         validator = inspect.getsource(chat_api._validated_document_answer_source)
         self.assertIn("_require_session_access", feedback_source)
         self.assertIn("current_user.role", feedback_source)

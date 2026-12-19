@@ -32,7 +32,6 @@ import { cn } from "@/lib/utils";
 import { MarkdownRenderer } from "./MarkdownRenderer";
 import type { KnowledgeSourceOwner } from "@/lib/knowledge-source-preview";
 import { GroundedCitationMarkdown } from "./GroundedCitationMarkdown";
-import { CitationOriginalImages, knowledgeVisualRequests, type CitationVisualRequest } from "./CitationOriginalImages";
 import type { KnowledgeGrounding } from "@/lib/knowledge-grounding";
 import { useSavedArtifacts } from "./useSavedArtifacts";
 import type { ArtifactPanelData } from "./ArtifactPanel";
@@ -62,9 +61,8 @@ type AssistantTurnCardProps = {
   onOpenSessionFiles?: () => void;
   piExperience?: boolean;
   knowledgeGrounding?: KnowledgeGrounding | null;
-  sourceOwner?: KnowledgeSourceOwner | null;
-  runVisualsByReport?: Map<string, Map<string, CitationVisualRequest>>;
   onSelectKnowledgeSource?: (sourceRef: string) => void;
+  sourceOwner?: KnowledgeSourceOwner | null;
 };
 
 const resultWarningCopy: Record<NonNullable<AssistantTurnView["warningSummary"]>["category"], string> = {
@@ -224,16 +222,14 @@ function TurnBodyBlock({
   body,
   showTitle,
   knowledgeGrounding,
-  sourceOwner,
   onSelectKnowledgeSource,
-  showUncitedSources,
+  sourceOwner,
 }: {
   body: TurnBody;
   showTitle: boolean;
-  showUncitedSources?: boolean;
   knowledgeGrounding?: KnowledgeGrounding | null;
-  sourceOwner?: KnowledgeSourceOwner | null;
   onSelectKnowledgeSource?: (sourceRef: string) => void;
+  sourceOwner?: KnowledgeSourceOwner | null;
 }) {
   return (
     <div className={cn(showTitle && "rounded-xl border border-faint bg-background/55 px-3 py-3")}>
@@ -248,9 +244,7 @@ function TurnBodyBlock({
           <GroundedCitationMarkdown
             content={body.content}
             grounding={knowledgeGrounding}
-            sourceOwner={sourceOwner}
-            showUncitedSources={showUncitedSources}
-            onSelectSource={onSelectKnowledgeSource}
+            sourceOwner={sourceOwner} onSelectSource={onSelectKnowledgeSource}
           />
         ) : (
           <MarkdownRenderer
@@ -404,9 +398,8 @@ export function AssistantTurnCard({
   chatArtifactsEnabled = false,
   piExperience = false,
   knowledgeGrounding = null,
-  sourceOwner,
-  runVisualsByReport,
   onSelectKnowledgeSource,
+  sourceOwner,
 }: AssistantTurnCardProps) {
   const hasDetails = view.activityDetails.length > 0 || view.warningDetails.length > 0;
   const primaryContentKind = selection ? "selection_prompt" : view.primaryContent.kind;
@@ -435,7 +428,6 @@ export function AssistantTurnCard({
   if (view.flags?.cancelledWithResult) publicWarnings.add(resultWarningCopy.cancelled);
   if (view.status === "partial_success" && !publicWarnings.size) publicWarnings.add(resultWarningCopy.unknown);
   const decisionNotice = [...publicWarnings].filter(Boolean).join(" ");
-  const singleMarkdown = view.bodies.filter(item => item.type === "markdown").length === 1;
 
   return (
     <section
@@ -488,15 +480,10 @@ export function AssistantTurnCard({
                 body={body}
                 showTitle={view.bodies.length > 1}
                 knowledgeGrounding={knowledgeGrounding}
-                sourceOwner={singleMarkdown ? sourceOwner : undefined}
-                showUncitedSources={singleMarkdown}
-                onSelectKnowledgeSource={onSelectKnowledgeSource}
+                sourceOwner={sourceOwner} onSelectKnowledgeSource={onSelectKnowledgeSource}
               />
             ))}
           </div>
-        ) : null}
-        {(!singleMarkdown || selection || isFailure) && knowledgeGrounding?.status === "used" ? (
-          <CitationOriginalImages requests={knowledgeVisualRequests(sourceOwner, knowledgeGrounding.sources)} />
         ) : null}
 
         {!selection && !isFailure && view.skillRunIds?.length ? (
@@ -508,7 +495,7 @@ export function AssistantTurnCard({
         {!selection && !isFailure && view.checkRunnerReports?.length ? (
           <div className="space-y-3" data-assistant-check-reports="true">
             {view.checkRunnerReports.map((item) => (
-              <CheckRunnerReport key={item.key} report={item.report} visualsByRef={runVisualsByReport?.get(item.key)} />
+              <CheckRunnerReport key={item.key} report={item.report} />
             ))}
           </div>
         ) : null}

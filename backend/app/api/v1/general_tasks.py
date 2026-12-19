@@ -7,7 +7,7 @@ from pathlib import Path
 from fastapi import APIRouter, Depends, HTTPException, Response
 from fastapi.responses import FileResponse
 
-from app.api.deps import get_db, require_role
+from app.api.deps import get_current_user_short, get_db, require_role
 from app.core.config import get_settings
 from app.schemas.auth import CurrentUser
 from app.schemas.common import ok
@@ -176,6 +176,22 @@ def get_knowledge_source_meta_endpoint(
     return ok(resolved.to_meta())
 
 
+@router.get("/{run_id}/knowledge-sources/{source_ref}/citation-location", dependencies=[Depends(_require_general_engine)])
+def get_run_citation_location(run_id: str, source_ref: str,
+                              current_user: CurrentUser = Depends(get_current_user_short)):
+    from app.api.deps import ROLE_HIERARCHY
+    from app.core.database import get_conn
+    from app.services.citation_location_service import prepare_for_view, citation_location
+
+    if ROLE_HIERARCHY.get(current_user.role, -1) < ROLE_HIERARCHY["member"]:
+        raise HTTPException(403, "requires member role")
+    with get_conn() as conn:
+        resolved = _resolve_knowledge_source(conn, run_id=run_id, source_ref=source_ref, current_user=current_user)
+        citation = prepare_for_view(conn, resolved.citation_pointer or {}, current_user, resolved=resolved)
+        conn.rollback()
+    return citation_location(citation)
+
+
 @router.get(
     "/{run_id}/knowledge-sources/{source_ref}/download",
     dependencies=[Depends(_require_general_engine)],
@@ -192,6 +208,7 @@ def download_knowledge_source_endpoint(
     headers = _general_tasks_compat_headers()
     headers["Cache-Control"] = "private, no-cache"
     headers["ETag"] = resolved.etag
+    headers["X-Source-File-Sha256"] = str(resolved.file_sha256 or "").removeprefix("sha256:")
     headers["Content-Disposition"] = _build_download_disposition(resolved.original_name)
     return FileResponse(
         path=str(resolved.file_path),
