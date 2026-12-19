@@ -2,6 +2,7 @@
 
 import { useMemo } from "react";
 import { Document, Page, pdfjs } from "react-pdf";
+import { pdfDocumentOptions } from "@/lib/pdfjs-options";
 
 if (typeof window !== "undefined") {
   const basePath = (process.env.NEXT_PUBLIC_BASE_PATH ?? "").replace(/\/$/, "");
@@ -53,6 +54,7 @@ export function SourcePdfCanvas({
   return (
     <Document
       file={file}
+      options={pdfDocumentOptions}
       onLoadSuccess={(pdf) => onLoadSuccess(pdf.numPages)}
       onLoadError={onLoadError}
       onSourceError={onLoadError}

@@ -7,6 +7,7 @@ import type {CitationLocation} from "@/lib/knowledge-source-preview";
 import type {PDFDocumentProxy, RenderTask} from "pdfjs-dist";
 
 import {boxesForViewport, type LocationPage} from "@/lib/citation-page-geometry";
+import {pdfDocumentOptions} from "@/lib/pdfjs-options";
 
 function CanvasCopy({canvas, style, className, alt}: {
   canvas: HTMLCanvasElement; style: CSSProperties; className: string; alt: string;
@@ -77,7 +78,7 @@ export function CitationPdfCanvas({url, initialPage, location, title, onOpen}: {
   const [selected, setSelected] = useState(location?.pages[0]?.page_no || initialPage || 1);
   useEffect(() => {
     let active = true;
-    const task = pdfjs.getDocument(url);
+    const task = pdfjs.getDocument({url, ...pdfDocumentOptions});
     task.promise.then(value => {if (active) setPdf(value);}, () => {if (active) setError(true);});
     return () => {active = false; void task.destroy();};
   }, [url]);

@@ -6,6 +6,7 @@ Only the model/Node completion boundary is simulated.
 from __future__ import annotations
 
 from contextlib import ExitStack, nullcontext
+from copy import deepcopy
 from dataclasses import replace
 import hashlib
 import json
@@ -59,7 +60,7 @@ class CitationScanReadbackTests(unittest.TestCase):
             "chat_sessions", "chat_messages", "chat_agent_turns", "skills",
             "skill_versions", "skill_installs", "general_runs", "general_run_events",
             "agent_host_runs", "review_runs", "system_settings", "document_tables", "document_figures",
-            "document_figure_structure_reviews",
+            "document_figure_structure_reviews", "document_table_cells",
         ):
             ident = sql.Identifier(name)
             self.conn.execute(sql.SQL("CREATE TEMP TABLE {} (LIKE public.{} INCLUDING DEFAULTS)")
@@ -703,6 +704,125 @@ class CitationScanReadbackTests(unittest.TestCase):
         self.assertEqual(result['citation_location']['source_file_sha256'], hashlib.sha256(Path(file.path).read_bytes()).hexdigest())
         self.assertEqual(result['citation_location']['source_file_sha256'], file.headers['X-Source-File-Sha256'])
         return result
+
+    def persist_table_version(self, ctx, ir):
+        from app.services.document_distillation_scope import canonical_hash
+        from app.services.document_distillation_ir_service import rebuild_document_ir_derived_fields
+        from app.services.document_parse_orchestrator_service import persist_document_ir_rows
+        from app.services.document_structure_annotation_service import build_document_structure_annotation
+        from app.services.document_retrieval_projection_service import build_document_retrieval_projection_v3
+        from app.services.document_retrieval_projection_repository_service import persist_retrieval_projection
+        from app.services.document_ir_repository_service import DOCUMENT_IR_FILE
+
+        doc, parse, projection = ctx['document_id'], ctx['parse_run_id'], ctx['retrieval_projection_id']
+        ir = rebuild_document_ir_derived_fields({**ir, 'source_id': doc, 'source_document_id': doc,
+            'parse_run_id': parse, 'source_file_sha256': ctx['source_file_sha256']})
+        annotation = build_document_structure_annotation(ir, source_document_id=doc, parse_run_id=parse,
+                                                        annotation_id='annotation')
+        proj = build_document_retrieval_projection_v3(ir, annotation, source_document_id=doc, parse_run_id=parse,
+            projection_id=projection, file_id=ctx['source_file_id'], doc_title=ctx['document_title'],
+            embedding_identity={'model': 'test', 'revision': 'v1', 'dimension': 8})
+        saved = persist_retrieval_projection(proj, projection_write_token='fixture', storage_root=self.root)['record']
+        ir_path = self.root / (parse + '-' + DOCUMENT_IR_FILE)
+        ir_path.write_text(json.dumps(ir, ensure_ascii=False))
+        ctx['document_ir_hash'] = ir['ir_hash']
+        paths = {'files': {DOCUMENT_IR_FILE: str(ir_path)}, 'hashes': {DOCUMENT_IR_FILE: canonical_hash(ir)}}
+        self.conn.execute('UPDATE document_parse_runs SET document_ir_hash=%s,artifact_paths_json=%s WHERE parse_run_id=%s',
+                          (ir['ir_hash'], json.dumps(paths), parse))
+        self.conn.execute('''UPDATE document_retrieval_projections SET schema_version=%s,projection_identity_hash=%s,
+                          projection_hash=%s,artifact_path=%s WHERE projection_id=%s''',
+                          (saved['schema_version'], saved['projection_identity_hash'], saved['projection_hash'], saved['artifact_path'], projection))
+        persist_document_ir_rows(self.conn, parse_run_id=parse, document_ir=ir, coverage_ledger={})
+        for chunk in proj['chunks']:
+            self.conn.execute('''INSERT INTO kb_chunks(kb_chunk_id,doc_id,parse_run_id,projection_id,retrieval_tier,
+                source_unit_id,page_no,paragraph_id,chunk_order,semantic_parent_id,child_order_in_parent,
+                evidence_text,evidence_text_hash,section_path_json,source_ref_json,chunk_kind,chunk_text,created_at)
+                VALUES (%s,%s,%s,%s,'canonical',%s,%s,%s,%s,%s,%s,%s,%s,'[]',%s,%s,%s,%s)''',
+                (chunk['chunk_id'], doc, parse, projection, chunk['source_unit_id'], chunk['page_no'],
+                 chunk['paragraph_id'], chunk['chunk_order'], chunk['semantic_parent_id'], chunk['child_order_in_parent'],
+                 chunk['evidence_text'], chunk['evidence_text_hash'], json.dumps(chunk['source_ref']),
+                 chunk['chunk_kind'], chunk['evidence_text'], STAMP))
+            self.conn.execute("INSERT INTO retrieval_chunks VALUES (%s,%s,%s,%s,%s,%s,%s,'kb',true,'active','{}')",
+                              (chunk['chunk_id'], doc, parse, projection, chunk['page_no'],
+                               chunk['paragraph_id'], chunk['evidence_text']))
+        self.conn.commit()
+        return next(c for c in proj['chunks'] if c['source_ref'].get('row_index') == 4
+                    and c['source_ref'].get('unit_kind') == 'table_row')
+
+    def test_ordinary_controlled_table_original_after_cell_text_repair(self):
+        from app.services.agent_runtime_contracts import canonical_sha256
+        from app.services.document_distillation_scope import sha256_uri
+        from app.services.document_mineru_ir_service import assign_table_header_paths
+        from app.services.document_structure_contract import apply_table_matrix_contract
+        from app.services.document_table_cell_text_repair import asset_hash
+        from backend.tests.unit.test_table_cell_text_repair import fixture
+
+        # An actual PDF, two immutable versions of the same source, and the
+        # regular ordinary-turn owner contract. Only generation is simulated.
+        old_ir = fixture(bbox=False)
+        first = self.document('A', 'table-fixture', ('Inventory', 'Quantity m2', 'Inventory Quantity m2'))
+        old_chunk = self.persist_table_version(first, old_ir)
+
+        def publish(ctx, chunk, key):
+            settings = replace(get_settings(), document_source_quote_experiment_enabled=True,
+                               default_agent_composable_qfo_enabled=True)
+            with patch.object(contracts, 'get_settings', return_value=settings):
+                contract = contracts.build_composable_qfo_contract(self.conn, chat_session_id=SESSION,
+                    actor_user_id=OWNER, is_admin=False, kb_scope={'doc_ids': [ctx['document_id']]})
+            self.assertIsNotNone(contract)
+            scope = contract['document_context']
+            doc = {**scope['documents'][0], 'medical_evidence_contract': scope['medical_evidence_contract']}
+            auth = AuthorizationContext(kind='user_chat', actor_user_id=OWNER, session_id=SESSION)
+            resolved, exact = reading._resolve_bound_canonical_scope(self.conn, context=doc, authorization_context=auth)
+            row = open_canonical_children(self.conn, resolved_scope=resolved, exact_scope=exact,
+                                          chunk_ids=[chunk['chunk_id']])[0]
+            unit = reading._candidate_from_row(context=doc, exact=exact, row=row, unit_ref='unit-' + chunk['chunk_id'])
+            self.assertEqual(chunk['evidence_text_hash'], unit['projection_evidence_text_hash'])
+            self.assertNotEqual(chunk['evidence_text_hash'], unit['evidence_text_hash'])
+            result = self.build_publication(scope, unit)
+            frozen = {'composable_qfo_contract': contract, 'composable_qfo_contract_hash': canonical_sha256(contract)}
+            self.conn.execute('''INSERT INTO agent_host_runs(runtime_run_id,runtime_session_id,attempt_id,
+                capability_state_json,capability_state_hash,orchestration_state_json,orchestration_state_hash,
+                runtime_counters_json,runtime_counters_hash,frozen_target_json,frozen_target_hash)
+                VALUES (%s,%s,'fixture','{}','fixture','{}','fixture','{}','fixture',%s::jsonb,%s)''',
+                ('agent_run_' + key, 'runtime-' + SESSION, json.dumps(frozen), canonical_sha256(frozen)))
+            body = result['body_markdown']
+            message = self.commit_chat(key, {'controlled_excerpt_publication': result}, body)
+            return (SESSION, message, result['publication_hash'], result['excerpts'][0]['source_ref']), result['excerpts'][0]
+
+        fn = chat.api_controlled_citation_original
+        old_args, old_excerpt = publish(first, old_chunk, 'table-before-correction')
+        old_location = self.assert_original(fn, old_args)
+        # Change a cell's literal and regenerate the matrix, row IDs, HTML and
+        # exact projection as the cell-text repair does for a new version.
+        repaired = deepcopy(old_ir)
+        table = repaired['tables'][0]
+        target = next(c for c in repaired['table_cells'] if c['cell_id'] == 'table1-4-1')
+        target['text'] = 'Quantity m²'
+        target['text_hash'] = sha256_uri(target['text'])
+        table['header_rows_json'] = assign_table_header_paths(repaired['table_cells'])
+        apply_table_matrix_contract(table, repaired['table_cells'])
+        table['repair_hash'] = sha256_uri('cell correction')
+        table['table_asset_hash'] = asset_hash(table, repaired['table_cells'])
+        second = self.document('B', 'table-fixture', (), existing_file=first['source_file_id'])
+        new_chunk = self.persist_table_version(second, repaired)
+        new_args, new_excerpt = publish(second, new_chunk, 'table-after-correction')
+        self.assertIn('Quantity m3', old_excerpt['text'])
+        self.assertIn('Quantity m²', new_excerpt['text'])
+        self.assertNotEqual(old_excerpt['content_hash'], new_excerpt['content_hash'])
+        self.assertNotEqual(old_chunk['source_ref']['row_id'], new_chunk['source_ref']['row_id'])
+        # Controlled publications still require the owner's active-version
+        # revalidation. This fix must not admit a superseded publication.
+        self.assertEqual(old_location, self.assert_original(fn, new_args))
+        for action in ('meta', 'download', 'citation-location'):
+            self.assert_http(403, fn, *new_args, action, current_user=self.other)
+            self.assert_http(409, fn, *old_args, action, current_user=self.actor)
+            self.assert_http(404, fn, *new_args[:2], *old_args[2:], action, current_user=self.actor)
+        # A live P1 row changed behind the immutable projection remains denied.
+        self.conn.execute('UPDATE kb_chunks SET evidence_text=%s WHERE kb_chunk_id=%s', ('tampered', new_chunk['chunk_id']))
+        self.conn.commit()
+        self.assert_http(409, fn, *new_args, 'meta', current_user=self.actor)
+        self.assert_http(409, fn, *old_args, 'meta', current_user=self.actor)
 
     def test_controlled_exact_pair_and_text_only_file_denial(self):
         self.canonical_location_artifacts()

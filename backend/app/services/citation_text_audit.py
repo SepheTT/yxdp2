@@ -17,6 +17,27 @@ def page_geometry(page):
                          page.cropbox.x1, page.mediabox.y1 - page.cropbox.y0]}
 
 
+def _normalized_box(page, bounds):
+    import fitz
+
+    rect = fitz.Rect(bounds) * page.rotation_matrix
+    return [round(v * 1000 / dim, 3) for v, dim in zip(rect, (page.rect.width, page.rect.height) * 2)]
+
+
+def page_image_bboxes(page):
+    return [_normalized_box(page, item['bbox']) for item in page.get_image_info()]
+
+
+def geometry_page(page):
+    result = {'geometry': page_geometry(page)}
+    try:
+        result['image_bboxes'] = page_image_bboxes(page)
+    except (RuntimeError, ValueError):
+        # The verified page frame remains usable even when image inspection fails.
+        pass
+    return result
+
+
 def audit_page(pdf, page_no):
     import fitz
 
@@ -27,8 +48,7 @@ def audit_page(pdf, page_no):
     hidden = bad = duplicates = unresolved = 0
 
     def box(bounds):
-        rect = fitz.Rect(bounds) * page.rotation_matrix
-        return [round(v * 1000 / dim, 3) for v, dim in zip(rect, (page.rect.width, page.rect.height) * 2)]
+        return _normalized_box(page, bounds)
 
     def coverage(a, b, margin=0):
         w = max(0, min(a[2], b[2]+margin)-max(a[0], b[0]-margin))
@@ -57,7 +77,7 @@ def audit_page(pdf, page_no):
             visible.append((char, bounds, sequence, origin))
     bad_fonts = [font[3] for font in page.get_fonts(full=True)
                  if _font_text_unmappable(pdf, font[0], font[2], font[5])]
-    images = [box(item['bbox']) for item in page.get_image_info()]
+    images = page_image_bboxes(page)
     # An unexplained drawing is sufficient to require review. This also
     # conservatively handles overlaid vector text and filled redactions.
     paint = page.get_bboxlog()
@@ -136,7 +156,7 @@ def audit_page(pdf, page_no):
 def main():
     request = json.load(sys.stdin)
     with _open_pdf(Path(request['path']), request['sha']) as pdf:
-        result = {page: ({'geometry': page_geometry(pdf[page - 1])} if request.get('geometry_only')
+        result = {page: (geometry_page(pdf[page - 1]) if request.get('geometry_only')
                          else audit_page(pdf, page)) for page in request['pages']
                   if 1 <= page <= len(pdf)}
         json.dump(result, sys.stdout)

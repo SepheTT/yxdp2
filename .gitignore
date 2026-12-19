@@ -93,6 +93,7 @@ backend/.venv_old_39/
 # Build-time artifacts
 backend/docker-cli-bin
 /releases/
+/frontend/public/pdfjs/cmaps/
 
 # Local DB / artifact backups produced by scripts/backup_skill_version.py etc.
 backups/

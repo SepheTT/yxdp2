@@ -172,7 +172,7 @@ class CitationLocationFixturesTests(unittest.TestCase):
                             case['source_sha256'], sample_id, block['text'], ({**block, 'kind': 'block'},))
 
         scan, other = frozen_citation('S064'), frozen_citation('S071')
-        expected = [{'bbox': [416, 798, 788, 844], 'role': 'citation'}]
+        expected = [{'bbox': [416, 786, 788, 856], 'role': 'citation'}]
         actual_audit = locations._run_audit
         _audited_pages.clear()
         self.addCleanup(_audited_pages.clear)
@@ -211,7 +211,7 @@ class CitationLocationFixturesTests(unittest.TestCase):
                 if fails:
                     result = locations.original_meta(other)
                     self.assertTrue(result['suggest_review'])
-                    self.assertEqual([132, 52, 495, 73], result['citation_location']['pages'][0]['boxes'][0]['bbox'])
+                    self.assertEqual([132, 40, 495, 85], result['citation_location']['pages'][0]['boxes'][0]['bbox'])
 
     def test_cross_table_continuation_covers_inherited_header_fragments(self):
         from backend.tests.unit.test_document_table_continuation_projection import fixture, table, v3
@@ -351,6 +351,9 @@ class CitationLocationFixturesTests(unittest.TestCase):
                 self.assertEqual(case['expected'] == 'attach', result['suggest_review'])
                 pages = result['citation_location']['pages']
                 self.assertEqual(case['page_no'], pages[0]['page_no'])
-                self.assertIn(unit['bbox'], [b['bbox'] for b in pages[0]['boxes']])
+                expected = {'S064': [416, 786, 788, 856], 'S071': [132, 40, 495, 85],
+                            'S087': [337, 214, 443, 247]}.get(case['sample_id'], unit['bbox'])
+                self.assertIn(expected, [b['bbox'] for b in pages[0]['boxes']])
+                self.assertEqual(result['citation_location'], citation_location(citation, geometry_only=True)['citation_location'])
                 print('R1', case['sample_id'], 'page', pages[0]['page_no'], 'review', result['suggest_review'],
                       'boxes', pages[0]['boxes'], 'sha', result['citation_location']['source_file_sha256'])

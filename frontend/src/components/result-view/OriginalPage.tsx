@@ -19,8 +19,8 @@ export function OriginalPage({page, boxes, size, renderPage, title, openUrl, ima
     {renderPage && region && size ? <figure className="space-y-1" data-testid="source-zoom">
       {/* The cited part of the page at reading size; the whole page stays below for context. */}
       <div className="relative overflow-hidden rounded-md border border-faint bg-white"
-        style={{aspectRatio: `${region.w * size.w} / ${region.h * size.h}`}}>
-        {renderPage({width: `${10000 / region.w}%`, left: `${-region.x * 100 / region.w}%`, top: `${-region.y * 100 / region.h}%`}, "absolute max-w-none", title + " · 第" + page + "页 · 引用处放大")}
+        style={{boxSizing: "content-box", aspectRatio: `${region.w * size.w} / ${region.h * size.h}`}}>
+        {renderPage({width: `${10000 / region.w}%`, height: `${10000 / region.h}%`, left: `${-region.x * 100 / region.w}%`, top: `${-region.y * 100 / region.h}%`}, "absolute max-w-none", title + " · 第" + page + "页 · 引用处放大")}
         {boxes.map(({id, box}) => <span key={id} className="pointer-events-none absolute border-2 border-yellow-500 bg-yellow-300/45"
           style={{left: `${(box[0] - region.x) * 100 / region.w}%`, top: `${(box[1] - region.y) * 100 / region.h}%`,
             width: `${box[2] * 100 / region.w}%`, height: `${box[3] * 100 / region.h}%`}} />)}
