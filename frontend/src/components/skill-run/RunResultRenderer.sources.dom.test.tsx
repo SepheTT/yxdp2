@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import {createHash} from 'node:crypto';
 import {afterEach, test} from 'node:test';
 import React from 'react';
 import {JSDOM} from 'jsdom';
@@ -42,7 +43,7 @@ mock('@/lib/api',{...api,
   },
   getGeneralRunKnowledgeSourceDownloadUrl:()=>'/synthetic.pdf', getSkillRunKnowledgeSourceDownloadUrl:()=>'/synthetic.pdf', userHeaders:()=>({}),
 });
-const {render,cleanup,fireEvent,screen}=require('@testing-library/react') as typeof import('@testing-library/react');
+const {render,cleanup,fireEvent,screen,waitFor}=require('@testing-library/react') as typeof import('@testing-library/react');
 const {RunResultRenderer}=require('./RunResultRenderer');
 const {previewRunResultDetail}=require('./runResultDetail') as typeof import('./runResultDetail');
 const labels:KnowledgeGroundingSource[]=sections.map((section,i)=>({source_ref:`src${i+1}-token`,source_kind:'kb',
@@ -103,6 +104,44 @@ test('a mixed label and PDF result keeps the real PDF dialog and access to anoth
   assert.equal(screen.queryByRole('textbox',{name:'跳转页码'}), null);
   assert.equal(screen.queryByRole('button',{name:'上一页'}), null);
   assert.deepEqual(reads,[['pdf-meta','r','src5-token']]);
+});
+
+test('adopted screenshots open at a bound finding once and cover the remaining PDFs on reload', async()=>{
+  const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+X2T0AAAAASUVORK5CYII=','base64');
+  const sha256 = createHash('sha256').update(png).digest('hex');
+  const paths: string[] = [];
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = async input => {
+    const path = String(input);
+    paths.push(path);
+    if (path.endsWith('/citation-visuals')) {
+      const bound = !path.includes('src6-token');
+      return Response.json({state:'required',text:'指南原文',pages:[{image_id:bound?'bound':'remaining',page_no:bound?2:7,
+        width:100,height:50,kind:'crop',sha256,full_page_allowed:false}]});
+    }
+    return new Response(new Blob([new Uint8Array(png)],{type:'image/png'}));
+  };
+  try {
+    const duplicate = {...pdfs[0],source_ref:'same-frame-token'};
+    const basis = [pdfs[0],duplicate].map(s=>({kind:'kb',document_name:s.document_name,page_no:s.page_no,quote:s.excerpt,source_ref:s.source_ref}));
+    const detail = {run_id:'r',runner_scope:'general',status:'success',events:[],analysis_result:{output:'已核对正文',
+      evidence_floor:{schema_version:'evidence_floor/v1',findings:[{conclusion:'待核内容',verdict:'需人工',basis}]}},
+      knowledge_grounding:{status:'used',scope:'skill_kb',sources:[...labels,...pdfs,duplicate]}} as SkillRunDetail;
+    for (let reload=0; reload<2; reload++) {
+      paths.length=0;
+      const view=render(<RunResultRenderer detail={detail}/>);
+      await waitFor(()=>assert.equal(view.container.querySelectorAll('figure img').length,2));
+      const finding = screen.getByLabelText('需人工核实');
+      assert.equal(finding.querySelector('details')?.open,true);
+      assert.equal(finding.querySelectorAll('figure img').length,1);
+      assert.match(finding.querySelector('figcaption')?.textContent || '',/出处 5.*出处 7/);
+      assert.equal(paths.filter(p=>p.endsWith('/citation-visuals')).length,3);
+      assert.equal(paths.filter(p=>!p.endsWith('/citation-visuals')).length,2);
+      assert.equal(paths.some(p=>/src[1-4]-token/.test(p)),false);
+      assert.equal(paths.filter(p=>p.includes('src5-token') && p.endsWith('/citation-visuals')).length,1);
+      view.unmount();
+    }
+  } finally {globalThis.fetch = originalFetch;}
 });
 
 test('formal and saved preview show the same Markdown, reader reason and authorized source', async()=>{

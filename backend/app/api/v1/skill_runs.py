@@ -752,6 +752,17 @@ def download_general_skill_run_knowledge_source_endpoint(
 
 
 
+@router.get("/{run_id}/knowledge-sources/{source_ref}/citation-visuals", dependencies=[Depends(_require_general_engine)])
+@router.get("/{run_id}/knowledge-sources/{source_ref}/citation-visuals/{image_id}", dependencies=[Depends(_require_general_engine)])
+def get_skill_run_citation_visuals(run_id: str, source_ref: str, image_id: str | None = None, full_page: bool = False,
+                                  conn=Depends(get_db), current_user: CurrentUser = Depends(require_role("viewer"))):
+    from app.services.citation_visual_service import prepare_for_view, visual_response
+    resolved = _resolve_knowledge_source(conn, run_id=run_id, source_ref=source_ref, current_user=current_user)
+    citation = prepare_for_view(conn, resolved.citation_pointer or {}, current_user, resolved=resolved)
+    conn.rollback()
+    return visual_response(citation, image_id, full_page)
+
+
 @router.get("/{run_id}/supplement-sources/{source_ref}")
 def get_supplement_source(run_id: str, source_ref: str, conn=Depends(get_db),
                           current_user: CurrentUser = Depends(require_role("viewer"))):

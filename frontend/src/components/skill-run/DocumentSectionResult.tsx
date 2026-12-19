@@ -1,6 +1,7 @@
 import React, { useState } from "react";
 import {CheckCompletion} from "./CheckCompletion";
 import type {CheckCompletionValue} from "@/lib/check-result-completion";
+import { CitationOriginalImages, type CitationVisualRequest } from "@/components/chat/CitationOriginalImages";
 import { KnowledgeSourcePreviewDialog } from "@/components/knowledge-sources/KnowledgeSourcePreviewDialog";
 
 const record = (value: unknown): Record<string, unknown> => value !== null && typeof value === "object" && !Array.isArray(value) ? value as Record<string, unknown> : {};
@@ -27,12 +28,32 @@ function SectionGaps({ section }: { section: Record<string, unknown> }) {
   </>;
 }
 
+export function documentSectionVisualRows(value: unknown): CitationVisualRequest[][] {
+  const seen = new Set<string>();
+  return list(record(value).rows).map(item => {
+    const row = record(item);
+    const origins = list(row.origins).map(record);
+    const runId = row.source_run_id ?? (origins.length === 1 ? origins[0].child_run_id : undefined);
+    return list(row.basis).flatMap((entry, i) => {
+      const basis = record(entry);
+      const ref = basis.source_ref;
+      if (typeof runId !== "string" || typeof ref !== "string" || typeof basis.page_no !== "number"
+        || basis.page_no < 1 || String(basis.document_id || "").startsWith("label:")) return [];
+      const path = `/skill-runs/${encodeURIComponent(runId)}/knowledge-sources/${encodeURIComponent(ref)}/citation-visuals`;
+      if (seen.has(path)) return [];
+      seen.add(path);
+      return [{path, label: `出处 ${i + 1} · ${String(basis.document_name ?? "资料")} · 第 ${basis.page_no} 页`}];
+    });
+  });
+}
+
 export function DocumentSectionResult({ value }: { value: unknown }) {
   const [source, setSource] = useState<{ runId: string; ref: string; page: number; name: string } | null>(null);
   const table = record(value);
   const columns = list(table.columns).map(String);
   const pageGaps = list(table.page_gaps).map(record);
   const coverage = record(table.selection_coverage);
+  const visualRows = documentSectionVisualRows(value);
   return <div className="space-y-4">
     <CheckCompletion value={table.result_completion as CheckCompletionValue | undefined} />
     {pageGaps.length > 0 && <ul aria-label="不可读原文" className="text-sm">
@@ -61,7 +82,7 @@ export function DocumentSectionResult({ value }: { value: unknown }) {
             return <p key={i}>{typeof runId === "string" && typeof ref === "string" && typeof page === "number" && page > 0
               ? <button type="button" className="text-primary underline" onClick={() => setSource({ runId, ref, page, name })}>{label}</button>
               : label}：{String(basis.quote ?? "")}</p>;
-          })}</td>
+          })}<CitationOriginalImages requests={visualRows[index] || []} /></td>
           <td className="p-2 align-top">{origins.map(o => String(o.item_key ?? "")).join(", ")}</td>
         </tr>;
       })}</tbody></table></div>

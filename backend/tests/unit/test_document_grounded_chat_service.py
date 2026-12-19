@@ -2434,10 +2434,14 @@ class DocumentGroundedChatServiceTests(unittest.TestCase):
         self.assertFalse(hasattr(chat_api, "api_document_feedback"))
         feedback_source = inspect.getsource(chat_api.api_set_document_feedback)
         source_detail_source = inspect.getsource(chat_api.api_get_document_answer_source)
+        visual_source = inspect.getsource(chat_api.api_document_citation_visuals)
+        validator = inspect.getsource(chat_api._validated_document_answer_source)
         self.assertIn("_require_session_access", feedback_source)
         self.assertIn("current_user.role", feedback_source)
-        self.assertIn("_require_session_access", source_detail_source)
-        self.assertIn("current_user.role", source_detail_source)
+        self.assertIn("_validated_document_answer_source", source_detail_source)
+        self.assertIn("_validated_document_answer_source", visual_source)
+        self.assertIn("_require_session_access", validator)
+        self.assertIn("current_user.role", validator)
 
     def test_validation_session_is_admin_only_while_document_set_session_is_member(self) -> None:
         validation_source = inspect.getsource(document_distillation_api.api_create_current_document_chat)

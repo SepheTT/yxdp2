@@ -1,7 +1,7 @@
 """Round 1: replay adopted citations across real commit/read boundaries.
 
 Every row lives in connection-local temporary tables in the guarded test DB.
-Only the model/Node completion boundary is simulated. No visual API exists yet.
+Only the model/Node completion boundary is simulated.
 """
 from __future__ import annotations
 
@@ -316,7 +316,6 @@ class CitationScanReadbackTests(unittest.TestCase):
         self.conn.commit()
         self.assert_chat_denied(404, message, ref)
 
-    @unittest.expectedFailure  # R2: resolver currently opens C instead of A.
     def test_chat_historical_current_file_bug_round2(self):
         grounding, _ = self.grounding(self.units[:1])
         message = self.commit_chat("old-byte-chat", {"knowledge_grounding": grounding}, "Original.")
@@ -587,7 +586,6 @@ class CitationScanReadbackTests(unittest.TestCase):
         self.conn.execute("UPDATE files SET lifecycle_status='deleted' WHERE file_id=%s", (self.context["source_file_id"],))
         self.assert_skill_denied(403, "mixed-run", ref)
 
-    @unittest.expectedFailure  # R2: historical run resolver currently opens C instead of A.
     def test_skill_historical_current_file_bug_round2(self):
         result, _ = self.commit_skill("historical-run", self.units[:1])
         ref = result["knowledge_grounding"]["sources"][1]["source_ref"]
@@ -599,6 +597,7 @@ class CitationScanReadbackTests(unittest.TestCase):
 
     def test_pinned_document_real_source_key_readback(self):
         from backend.tests.unit.test_document_grounded_chat_service import _v2_result
+        self.canonical_visual_artifacts()
         self.conn.execute("UPDATE chat_sessions SET document_context_json=%s WHERE session_id=%s",
                           (json.dumps(self.context), SESSION))
         candidate = {**self.units[0], "source_bucket": "ordinary_kb"}
@@ -616,6 +615,14 @@ class CitationScanReadbackTests(unittest.TestCase):
         self.assertEqual(candidate["text"], original["source_text"])
         self.assertEqual(candidate["page_no"], original["page_no"])
         self.assertEqual(key, original["source_key"])
+        visuals = chat.api_document_citation_visuals
+        args = (SESSION, message, key)
+        metadata = self.visuals(visuals, *args)
+        self.assertEqual("required", metadata["state"])
+        entry = metadata["pages"][0]
+        self.assert_visual_image(visuals, args, entry)
+        self.assert_http(403, visuals, *args, current_user=self.other)
+        self.assert_http(404, visuals, *args, image_id="forged", current_user=self.actor)
         self.assert_http(404, read, SESSION, message, "raw_" + "0"*32, current_user=self.actor)
         self.assert_http(403, read, SESSION, message, key, current_user=self.other)
         other_message = self.commit_chat("pinned-other", {"knowledge_grounding": self.grounding(self.units[1:2])[0]}, "Another result.")
@@ -623,22 +630,238 @@ class CitationScanReadbackTests(unittest.TestCase):
         self.document("B", "drug", (), existing_file=self.context["source_file_id"])
         self.conn.commit()
         self.assert_http(400, read, SESSION, message, key, current_user=self.actor)
+        self.assert_http(400, visuals, *args, image_id=entry["image_id"], current_user=self.actor)
         self.document("C", "drug", ("Replacement",))
         self.conn.commit()
         self.assert_http(400, read, SESSION, message, key, current_user=self.actor)
 
-    @unittest.skip("Round 2: publication_hash/source_ref resolver and per-ref list/PNG/full-page API do not exist")
+    def canonical_visual_artifacts(self, context=None):
+        """Replace fixture-only projection IDs with genuine immutable v3 artifacts."""
+        from app.services.document_distillation_scope import canonical_hash
+        from app.services.document_structure_annotation_service import build_document_structure_annotation
+        from app.services.document_retrieval_projection_service import build_document_retrieval_projection_v3
+        from app.services.document_retrieval_projection_repository_service import persist_retrieval_projection
+        from app.services.document_ir_repository_service import DOCUMENT_IR_FILE
+
+        ctx = context or self.context
+        parse = ctx['parse_run_id']
+        projection = ctx['retrieval_projection_id']
+        rows = self.conn.execute('SELECT * FROM kb_chunks WHERE parse_run_id=%s ORDER BY chunk_order', (parse,)).fetchall()
+        blocks = []
+        for i, row in enumerate(rows, 1):
+            ref = json.loads(row['source_ref_json'])
+            blocks.append({'block_id': ref['block_id'], 'block_kind': 'paragraph', 'role_hint': 'body',
+                           'page_no': row['page_no'], 'order_index': i, 'page_order_index': i,
+                           'text': row['evidence_text'], 'bbox': ref['bbox'],
+                           'bbox_space': 'page_image_normalized_1000/v1'})
+        ir = {'schema_version': 'document_ir/v3', 'source_id': ctx['document_id'], 'parse_run_id': parse,
+              'source_file_sha256': ctx['source_file_sha256'], 'page_semantics': 'physical_page', 'blocks': blocks,
+              'tables': [], 'table_rows': [], 'table_cells': [], 'figures': []}
+        ir['ir_hash'] = canonical_hash(ir)
+        annotation = build_document_structure_annotation(ir, source_document_id=ctx['document_id'],
+                                                        parse_run_id=parse, annotation_id='annotation')
+        proj = build_document_retrieval_projection_v3(ir, annotation, source_document_id=ctx['document_id'],
+            parse_run_id=parse, projection_id=projection, file_id=ctx['source_file_id'], doc_title=ctx['document_title'],
+            embedding_identity={'model': 'test', 'revision': 'v1', 'dimension': 8})
+        saved = persist_retrieval_projection(proj, projection_write_token='fixture', storage_root=self.root)['record']
+        ir_path = self.root / (parse + "-" + DOCUMENT_IR_FILE)
+        ir_path.write_text(json.dumps(ir, ensure_ascii=False))
+        ctx['document_ir_hash'] = ir['ir_hash']
+        paths = {'files': {DOCUMENT_IR_FILE: str(ir_path)}, 'hashes': {DOCUMENT_IR_FILE: canonical_hash(ir)}}
+        self.conn.execute('UPDATE document_parse_runs SET document_ir_hash=%s,artifact_paths_json=%s WHERE parse_run_id=%s',
+                          (ir['ir_hash'], json.dumps(paths), parse))
+        self.conn.execute('''UPDATE document_retrieval_projections SET schema_version=%s,projection_identity_hash=%s,
+                          projection_hash=%s,artifact_path=%s WHERE projection_id=%s''',
+                          (saved['schema_version'], saved['projection_identity_hash'], saved['projection_hash'], saved['artifact_path'], projection))
+        units = []
+        for row in rows:
+            chunk = next(c for c in proj['chunks'] if c['source_ref'].get('block_id') == json.loads(row['source_ref_json'])['block_id'] and c['evidence_text'] == row['evidence_text'])
+            self.conn.execute('''UPDATE kb_chunks SET kb_chunk_id=%s,source_unit_id=%s,paragraph_id=%s,source_ref_json=%s,
+                              evidence_text_hash=%s WHERE kb_chunk_id=%s''',
+                              (chunk['chunk_id'], chunk['source_unit_id'], chunk['paragraph_id'], json.dumps(chunk['source_ref']),
+                               chunk['evidence_text_hash'], row['kb_chunk_id']))
+            self.conn.execute('UPDATE retrieval_chunks SET chunk_id=%s,paragraph_id=%s WHERE chunk_id=%s',
+                              (chunk['chunk_id'], chunk['paragraph_id'], row['kb_chunk_id']))
+        auth = AuthorizationContext(kind='user_chat', actor_user_id=OWNER, session_id=SESSION)
+        resolved, exact = reading._resolve_bound_canonical_scope(self.conn, context=ctx, authorization_context=auth)
+        for old in rows:
+            chunk = next(c for c in proj['chunks'] if c['source_ref'].get('block_id') == json.loads(old['source_ref_json'])['block_id'] and c['evidence_text'] == old['evidence_text'])
+            row = open_canonical_children(self.conn, resolved_scope=resolved, exact_scope=exact, chunk_ids=[chunk['chunk_id']])[0]
+            units.append(reading._candidate_from_row(context=ctx, exact=exact, row=row, unit_ref='unit-'+chunk['chunk_id']))
+        self.units = units
+        self.conn.commit()
+        return ir_path
+
+    def visuals(self, fn, *args, **kwargs):
+        response = fn(*args, current_user=self.actor, **kwargs)
+        self.assertEqual('private, no-store', response.headers['cache-control'])
+        return json.loads(response.body)
+
+    def assert_visual_image(self, fn, args, entry, **kwargs):
+        image = fn(*args, image_id=entry['image_id'], current_user=self.actor, **kwargs)
+        self.assertEqual('private, no-store', image.headers['cache-control'])
+        self.assertEqual('image/png', image.media_type)
+        self.assertEqual(entry['sha256'], hashlib.sha256(image.body).hexdigest())
+        full = fn(*args, image_id=entry['image_id'], full_page=True, current_user=self.actor, **kwargs)
+        self.assertTrue(full.body.startswith(b'\x89PNG'))
+        self.assertEqual(entry['full_page_sha256'], hashlib.sha256(full.body).hexdigest())
+        self.assertEqual('private, no-store', full.headers['cache-control'])
+
     def test_round2_controlled_exact_pair_and_text_only_image_denial(self):
-        pass
+        self.canonical_visual_artifacts()
+        ctx = self.controlled_contract()
+        a, b = [self.build_publication(ctx, unit) for unit in self.units[:2]]
+        fn = chat.api_controlled_citation_visuals
+        standalone = self.commit_chat('r2-controlled-alone', {'controlled_excerpt_publication': a}, a['body_markdown'])
+        standalone_args = (SESSION,standalone,a['publication_hash'],a['excerpts'][0]['source_ref'])
+        standalone_result = self.visuals(fn,*standalone_args)
+        self.assertEqual('required',standalone_result['state'])
+        self.assert_visual_image(fn,standalone_args,standalone_result['pages'][0])
+        body = render_composable_response_text(ordinary_text='', publications=[a,b], failed_local_qfo_count=0)
+        message = self.commit_chat('r2-controlled', {'composable_evidence_publications': [a,b],
+            'controlled_excerpt_publication': b, 'composable_response_parts': {
+            'publication_hashes': [a['publication_hash'], b['publication_hash']], 'ordinary': None, 'failed_local_qfo_count': 0}}, body)
+        args = (SESSION,message,a['publication_hash'],a['excerpts'][0]['source_ref'])
+        result = self.visuals(fn,*args)
+        self.assertEqual('required', result['state'])
+        self.assert_visual_image(fn,args,result['pages'][0])
+        self.assertEqual(standalone_result,result)
+        other_args = (SESSION,message,b['publication_hash'],b['excerpts'][0]['source_ref'])
+        other = self.visuals(fn,*other_args)
+        self.assertEqual('required',other['state'])
+        self.assert_visual_image(fn,other_args,other['pages'][0])
+        self.assert_http(404,fn,SESSION,standalone,b['publication_hash'],b['excerpts'][0]['source_ref'],current_user=self.actor)
+        self.assert_http(404,fn,SESSION,message,a['publication_hash'],b['excerpts'][0]['source_ref'],current_user=self.actor)
+        self.assert_http(403,fn,*args,current_user=self.other)
+        self.conn.execute('UPDATE files SET owner_user_id=%s WHERE file_id=%s', (OTHER,self.context['source_file_id']))
+        self.conn.commit()
+        self.assertEqual(a['body_markdown']+'\n\n---\n\n'+b['body_markdown'], chat.api_export_controlled_publication(SESSION,message,current_user=self.actor).body.decode())
+        from app.services.citation_visual_service import _cache
+        for clear in (False,True):
+            if clear:
+                _cache.clear()
+            self.assertEqual('unavailable',self.visuals(fn,*args)['state'])
+            for full in (False,True):
+                self.assert_http(404,fn,*args,image_id=result['pages'][0]['image_id'],full_page=full,current_user=self.actor)
 
-    @unittest.skip("Round 2: old-file lifecycle/physical deletion or PDF and IR SHA corruption must deny old bytes, even with active C; check both raw downloads and image routes")
     def test_round2_historical_corrupt_or_deleted_file_denial(self):
-        pass
+        ir_path = self.canonical_visual_artifacts()
+        grounding, _ = self.grounding(self.units[:1])
+        message = self.commit_chat('r2-history',{'knowledge_grounding':grounding},'Original.')
+        ref = grounding['sources'][0]['source_ref']
+        args = (SESSION,message,ref)
+        fn = chat.api_chat_knowledge_citation_visuals
+        entry = self.visuals(fn,*args)['pages'][0]
+        self.document('C','drug',('Replacement PDF',))
+        self.conn.commit()
+        self.assert_visual_image(fn,args,entry)
+        original = ir_path.read_bytes()
+        ir_path.write_bytes(b'{}')
+        self.assertEqual('unavailable',self.visuals(fn,*args)['state'])
+        self.assert_http(404,fn,*args,image_id=entry['image_id'],current_user=self.actor)
+        ir_path.write_bytes(original)
+        path = self.root / f"{self.context['source_file_id']}.pdf"
+        data = path.read_bytes()
+        path.write_bytes(data+b'corrupted')
+        self.assert_chat_denied(404,message,ref)
+        self.assert_http(404,fn,*args,current_user=self.actor)
+        path.write_bytes(data)
+        self.conn.execute("UPDATE files SET lifecycle_status='deleted' WHERE file_id=%s",(self.context['source_file_id'],))
+        self.conn.commit()
+        self.assert_chat_denied(404,message,ref)
+        self.assert_http(404,fn,*args,image_id=entry['image_id'],full_page=True,current_user=self.actor)
 
-    @unittest.skip("Round 2: cold, warm and cleared cache list/PNG/full-page must revalidate the exact historical owner")
     def test_round2_history_rejection_for_all_image_resources(self):
-        pass
+        from app.services.citation_visual_service import _cache
+        self.canonical_visual_artifacts()
+        self.commit_source_qa()
+        fn = chat.api_source_qa_citation_visuals
+        args = (SESSION,'qa-1','S1')
+        result = self.visuals(fn,*args)
+        self.assertEqual('required', result['state'])
+        entry = result['pages'][0]
+        self.assert_visual_image(fn,args,entry)
+        self.document('C','drug',('Replacement PDF',))
+        self.conn.commit()
+        self.assert_visual_image(fn,args,entry)
+        def reject_all(status):
+            self.assert_http(status,chat.api_source_qa_source,*args,current_user=self.actor)
+            for clear in (False,True):
+                if clear:
+                    _cache.clear()
+                for image, full in ((None,False),(entry['image_id'],False),(entry['image_id'],True)):
+                    self.assert_http(status,fn,*args,image_id=image,full_page=full,current_user=self.actor)
+        for table, column, value, original, key, identity, status in (
+            ('kb_documents','doc_title','Changed title',self.context['document_title'],'doc_id','drug',409),
+            ('kb_documents','owner_user_id',OTHER,OWNER,'doc_id','drug',403),
+            ('document_retrieval_projections','activated_at',None,STAMP,'projection_id',self.context['retrieval_projection_id'],409),
+            ('kb_chunks','page_no',2,1,'kb_chunk_id',self.units[0]['chunk_id'],409),
+            ('kb_chunks','evidence_text','Changed text',self.units[0]['text'],'kb_chunk_id',self.units[0]['chunk_id'],409),
+        ):
+            update = sql.SQL('UPDATE {} SET {}=%s WHERE {}=%s').format(sql.Identifier(table),sql.Identifier(column),sql.Identifier(key))
+            self.conn.execute(update,(value,identity))
+            self.conn.commit()
+            reject_all(status)
+            self.conn.execute(update,(original,identity))
+            self.conn.commit()
+            self.assert_visual_image(fn,args,entry)
+        turn = self.conn.execute("SELECT dispatch_context_json FROM chat_agent_turns WHERE turn_id='qa-1'").fetchone()
+        original = qa_contract.object_value(turn['dispatch_context_json'])
+        changed = json.loads(json.dumps(original))
+        changed['source_qa_execution']['sources']['S1']['evidence_recognition'] = {'status':'changed'}
+        self.conn.execute("UPDATE chat_agent_turns SET dispatch_context_json=%s::jsonb WHERE turn_id='qa-1'",(json.dumps(changed),))
+        self.conn.commit()
+        reject_all(409)
+        self.conn.execute("UPDATE chat_agent_turns SET dispatch_context_json=%s::jsonb WHERE turn_id='qa-1'",(json.dumps(original),))
+        self.conn.commit()
+        self.assert_visual_image(fn,args,entry)
+        for clear in (False,True):
+            if clear:
+                _cache.clear()
+            for image, full in ((None,False),(entry['image_id'],False),(entry['image_id'],True)):
+                self.assert_http(404,fn,SESSION,'qa-1','S2',image_id=image,full_page=full,current_user=self.actor)
+                self.assert_http(403,fn,*args,image_id=image,full_page=full,current_user=self.other)
+                self.assert_http(404,fn,'same-owner-session','qa-1','S1',image_id=image,full_page=full,current_user=self.actor)
+            self.assert_http(404,fn,*args,image_id='wrong-image-id',current_user=self.actor)
+            self.assert_visual_image(fn,args,entry)
+        self.conn.execute("UPDATE files SET lifecycle_status='deleted' WHERE file_id=%s",(self.context['source_file_id'],))
+        self.conn.commit()
+        self.assertEqual(self.units[0]['text'],chat.api_source_qa_source(*args,current_user=self.actor)['text'])
+        for clear in (False,True):
+            if clear:
+                _cache.clear()
+            self.assertEqual('unavailable',self.visuals(fn,*args)['state'])
+            for full in (False,True):
+                self.assert_http(404,fn,*args,image_id=entry['image_id'],full_page=full,current_user=self.actor)
 
-    @unittest.skip("Round 2: all adopted refs including mixed label + PDF, same page distinct boxes, same box dedup, basis row and refresh")
     def test_round2_skill_render_coverage_and_no_duplicate_images(self):
-        pass
+        self.add_unit(self.context, 3, 1, "Only 4 hours.")
+        self.canonical_visual_artifacts()
+        units = list(self.units)
+        for doc, text in (('fee', 'Fee 12.'), ('lab', 'pH >= 6.')):
+            context = self.document('A',doc,(text,))
+            self.add_unit(context, 0, 1, text)
+            self.canonical_visual_artifacts(context)
+            units.extend(self.units)
+        self.units = units
+        result, unused = self.commit_skill('r2-run',units)
+        fn = skill_runs.get_skill_run_citation_visuals
+        entries = []
+        refs = result['knowledge_grounding']['sources']
+        for ref in refs[1:]:
+            args = ('r2-run',ref['source_ref'])
+            visual = self.visuals(fn,*args,conn=self.conn)
+            self.assertEqual('required',visual['state'])
+            self.assert_visual_image(fn,args,visual['pages'][0],conn=self.conn)
+            entries.append(visual['pages'][0])
+        self.assertEqual([1,1,2,1,1,1],[entry['page_no'] for entry in entries])
+        self.assertNotEqual(refs[1]['source_ref'], refs[4]['source_ref'])
+        self.assertEqual(entries[0], entries[3])
+        self.assertEqual(5,len({entry['image_id'] for entry in entries}))
+        self.assertEqual({'drug','fee','lab'}, {ref['document_id'] for ref in refs[1:]})
+        from app.services.chat_inline_artifact_service import build_skill_tool_result
+        payload = build_skill_tool_result('Fixture', result)
+        self.assertEqual(refs, payload['knowledge_grounding']['sources'])
+        self.assertEqual(entries[0],self.visuals(fn,'r2-run',refs[1]['source_ref'],conn=self.conn)['pages'][0])
+        self.assert_http(404,fn,'r2-run',unused,conn=self.conn,current_user=self.actor)
+        self.assert_http(404,fn,'r2-run',refs[1]['source_ref'],image_id=entries[1]['image_id'],conn=self.conn,current_user=self.actor)

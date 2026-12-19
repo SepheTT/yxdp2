@@ -1,7 +1,15 @@
-"""Frozen R1 evidence and the existing coordinate validator (no crop service yet)."""
+"""Frozen R1 evidence and the production citation image policy."""
+import hashlib
+import io
+import json
 import math
+import os
+from pathlib import Path
 import unittest
+from unittest.mock import patch
+import subprocess
 
+from app.services.citation_visual_service import Citation, citation_images, crop_parts, locate_regions, page_decision, _run
 from app.services.text_supplement_contract import BBOX_SPACE, page_image_bbox
 
 
@@ -101,10 +109,157 @@ class CitationScanCropFixturesTests(unittest.TestCase):
             with self.subTest(bbox=bad):
                 self.assertEqual((None, None), page_image_bbox({'bbox': bad, 'bbox_space': BBOX_SPACE}, None))
 
-    @unittest.skip('Round 2: wire synthetic_audit_cases and 4 attach / 2 omit R1 cases to the real page audit; compare trust/cache decision')
     def test_round2_page_audit_decisions(self):
-        pass
+        for case in FIXTURE['synthetic_audit_cases']:
+            with self.subTest(case=case['name']):
+                self.assertEqual((case['expected'], case['cache_as_trusted']), page_decision(case['input']))
 
-    @unittest.skip('Round 2: actual PDF SHA, physical page, canonical block/window/table fragment, render bytes/hash and full-page denial')
+    def test_round2_rotation_cache_and_timeout(self):
+        from PIL import Image
+        from app.services.citation_visual_service import _cache
+
+        png_file = io.BytesIO()
+        Image.new('RGB', (300, 600), 'white').save(png_file, format='PNG')
+        png = png_file.getvalue()
+        metadata = {'width': 300, 'height': 600, 'rotation': 90, 'page_rect': [0, 0, 300, 600],
+                    'zoom': 1, 'unrotated_page_size': [600, 300], 'cropbox': [0, 0, 600, 300]}
+        region = {'kind': 'crop', 'page_no': 1, 'bbox_space': 'mineru_normalized_1000',
+                  'bbox': [100, 200, 300, 400], 'source_page_size': [600, 300]}
+        unproven = {k: v for k, v in region.items() if k != 'source_page_size'}
+        citation = Citation('doc', 'parse', 'projection', Path('/tmp/unused.pdf'), 'test-sha',
+                            'Title', 'recognized', (region, unproven), True)
+        _cache.clear()
+        self.addCleanup(_cache.clear)
+        with patch('app.services.citation_visual_service._run', side_effect=[
+                subprocess.TimeoutExpired('audit', 3), (metadata, png),
+                {'status': 'error'}]) as run:
+            result, images = citation_images(citation)
+            self.assertEqual('required', result['state'])
+            self.assertEqual(['crop', 'full_page'], [p['kind'] for p in result['pages']])
+            self.assertEqual(3, run.call_count)
+            self.assertEqual(2, len(images))
+        # A timed-out render must release the isolated slot for the next call.
+        _cache.clear()
+        with patch('app.services.citation_visual_service._run', side_effect=[
+                {'status': 'error'}, subprocess.TimeoutExpired('render', 8),
+                (metadata, png)]) as run:
+            result, _ = citation_images(Citation(**{**citation.__dict__, 'regions': (region,)}))
+            self.assertEqual('unavailable', result['state'])
+            result, _ = citation_images(Citation(**{**citation.__dict__, 'regions': (region,)}))
+            self.assertEqual('required', result['state'])
+            self.assertEqual(3, run.call_count)
+
+    def test_round2_continuation_table_has_no_invented_row(self):
+        continuation = FIXTURE['continuation_table']
+        table = continuation['table']
+        root = os.environ.get('CITATION_R1_DIR')
+        if root:
+            frozen = json.loads((Path(root) / 'blind/S050/IR.json').read_text())
+            self.assertEqual(continuation['ir_hash'], frozen['ir_hash'])
+            ir = frozen['units']
+        else:
+            ir = {'tables': [table], 'table_rows': [{**row, 'table_id': table['table_id']}
+                                                    for row in continuation['rows']]}
+        row = next(row for row in continuation['rows'] if row['is_header'])
+        chunk = {'page_no': 13, 'source_ref': {'unit_kind': 'table_row',
+                 'table_id': table['table_id'], 'row_id': row['row_id']}}
+        self.assertEqual([13], [item['page_no'] for item in locate_regions(ir, chunk)])
+        missing = next(row_id for row_id in table['row_ids'] if row_id not in {r['row_id'] for r in continuation['rows']})
+        with self.assertRaises(ValueError):
+            locate_regions(ir, {'page_no': 14, 'source_ref': {**chunk['source_ref'], 'row_id': missing}})
+        if root:
+            from app.services.document_ir_repository_service import canonical_hash
+            from app.services.document_retrieval_projection_service import rebuild_v3_evidence_text
+            sample = next(s for s in json.loads((Path(root) / 'samples.json').read_text()) if s['id'] == 'S050')
+            pdf = Path(sample['source_path'])
+            storage = pdf.parent.parent
+            full_ir_dir = storage / 'document-ir' / sample['doc_id'] / sample['parse_run_id']
+            ir_file, = full_ir_dir.glob('generations/*/document_ir.json')
+            full_ir = json.loads(ir_file.read_text())
+            manifest = json.loads((ir_file.parent / 'source_manifest.json').read_text())
+            self.assertEqual(sample['ir_hash'], full_ir['ir_hash'])
+            self.assertEqual(manifest['artifact_hashes']['document_ir.json'], canonical_hash(full_ir))
+            projection_dir = storage / 'document-retrieval-projections' / sample['doc_id'] / sample['parse_run_id'] / sample['projection_id']
+            projection_file, = projection_dir.glob('generations/*/retrieval_projection.json')
+            projection = json.loads(projection_file.read_text())
+            self.assertEqual(sample['projection_hash'], projection['projection_hash'])
+            self.assertEqual(sample['ir_hash'], projection['document_ir_hash'])
+            self.assertEqual(sample['source_sha256'], hashlib.sha256(pdf.read_bytes()).hexdigest())
+            missing_ids = set(table['row_ids']) - {r['row_id'] for r in continuation['rows']}
+            missing_chunks = [c for c in projection['chunks'] if c['source_ref'].get('row_id') in missing_ids]
+            self.assertEqual(missing_ids, {c['source_ref']['row_id'] for c in missing_chunks})
+            for missing_chunk in missing_chunks:
+                self.assertEqual(14, missing_chunk['page_no'])
+                self.assertEqual(missing_chunk['evidence_text'], rebuild_v3_evidence_text(full_ir, missing_chunk))
+                regions = locate_regions(full_ir, missing_chunk)
+                self.assertEqual([(13, table['fragment_bboxes'][0]), (14, table['fragment_bboxes'][1])],
+                                 [(r['page_no'], r['bbox']) for r in regions])
+                citation = Citation(sample['doc_id'], sample['parse_run_id'], sample['projection_id'], pdf,
+                                    sample['source_sha256'], 'S050', missing_chunk['evidence_text'], regions, True)
+                result, images = citation_images(citation)
+                self.assertEqual('required', result['state'])
+                self.assertEqual({13, 14}, {p['page_no'] for p in result['pages']})
+                self.assertTrue(all(p['kind'] == 'table' for p in result['pages']))
+                self.assertTrue(all(p['sha256'] == hashlib.sha256(images[p['image_id']]).hexdigest() for p in result['pages']))
+                print('S050 continued row', missing_chunk['source_ref']['row_id'], '=>',
+                      [(p['page_no'], p['width'], p['height']) for p in result['pages']])
+
     def test_round2_real_pdf_crop_and_fragment(self):
-        pass
+        root = os.environ.get('CITATION_R1_DIR')
+        if not root:
+            self.skipTest('set CITATION_R1_DIR to frozen R1 sample directory for original PDF checks')
+        from PIL import Image, ImageChops
+        evidence_dir = os.environ.get('CITATION_R2_EVIDENCE_DIR')
+        samples = {sample['id']: sample for sample in json.loads((Path(root) / 'samples.json').read_text())}
+        for case in FIXTURE['cases']:
+            with self.subTest(sample=case['sample_id']):
+                sample = samples[case['sample_id']]
+                path = Path(sample['source_path'])
+                self.assertEqual(case['source_sha256'], hashlib.sha256(path.read_bytes()).hexdigest())
+                self.assertEqual(case['ir_hash'], sample['ir_hash'])
+                page = case['page_no']
+                if case.get('block'):
+                    block = case['block']
+                    region = locate_regions({'blocks': [block]}, {'page_no': page, 'source_ref': {
+                        'unit_kind': 'block', 'block_id': block['block_id']}})[0]
+                    body = block['text']
+                else:
+                    table = case['table']
+                    row = next(row for row in case['rows'] if row['is_header'])
+                    region = locate_regions({'tables': [{**table, 'bbox_space': 'mineru_normalized_1000'}],
+                        'table_rows': case['rows']}, {'page_no': page, 'source_ref': {
+                        'unit_kind': 'table_row', 'table_id': table['table_id'], 'row_id': row['row_id']}})[0]
+                    body = case['recognized_text']
+                citation = Citation(sample['doc_id'], case['parse_run_id'], sample['projection_id'], path,
+                                    case['source_sha256'], case['sample_id'], body, (region,), True)
+                metadata, images = citation_images(citation)
+                self.assertEqual('required' if case['expected'] == 'attach' else 'not_required', metadata['state'])
+                if not images:
+                    print(f'R1 {case["sample_id"]} page {page}: not_required, 0 images')
+                    continue
+                page_meta, png = _run(citation, page, 'render', 8)
+                self.assertEqual(case['page']['image_sha256'], page_meta['image_sha256'])
+                page_image = Image.open(io.BytesIO(png))
+                expected = case['margin_bbox']
+                w, h = page_image.size
+                rect = (math.floor(expected[0]*w/1000), math.floor(expected[1]*h/1000),
+                        math.ceil(expected[2]*w/1000), math.ceil(expected[3]*h/1000))
+                parts = metadata['pages']
+                self.assertEqual({page}, {part['page_no'] for part in parts})
+                self.assertEqual({'table' if case.get('table') else 'crop'}, {part['kind'] for part in parts})
+                height = 0
+                for i, part in enumerate(parts):
+                    data = images[part['image_id']]
+                    self.assertEqual(part['sha256'], hashlib.sha256(data).hexdigest())
+                    image = Image.open(io.BytesIO(data))
+                    self.assertEqual(case['crop_pixels'][0], image.width)
+                    top = rect[1]+height-(60 if i else 0)
+                    self.assertIsNone(ImageChops.difference(image, page_image.crop((rect[0], top, rect[2], top+image.height))).getbbox())
+                    if evidence_dir:
+                        directory = Path(evidence_dir)
+                        directory.mkdir(parents=True, exist_ok=True)
+                        (directory / f"{case['sample_id']}-p{page}-{i+1}.png").write_bytes(data)
+                    height += image.height-(60 if i else 0)
+                self.assertEqual(case['crop_pixels'][1], height)
+                self.assertEqual([], crop_parts(page_meta, png, {'page_no': page, 'kind': 'full_page'}, False))
+                print(f"R1 {case['sample_id']} page {page}: {metadata['state']}, {len(parts)} image(s), {case['crop_pixels']} px, SHA {[p['sha256'] for p in parts]}")

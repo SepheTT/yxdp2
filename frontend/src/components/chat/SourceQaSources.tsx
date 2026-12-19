@@ -2,6 +2,7 @@
 import React, { createContext, useContext, useEffect, useId, useMemo, useRef, useState } from "react";
 import type { Components } from "react-markdown";
 import { plainLatex } from "@/lib/plain-latex";
+import { CitationOriginalImages } from "./CitationOriginalImages";
 import { MarkdownRenderer } from "./MarkdownRenderer";
 import { useCanViewTechnicalDetails } from "@/lib/technical-details-access";
 import { AdminTechnicalDetails } from "@/components/shared/AdminTechnicalDetails";
@@ -56,6 +57,7 @@ type MarkdownNode = {
 function sourceAnswerCitations(sources: Record<string, SourceQaSource>) {
   return () => (tree: MarkdownNode) => {
     let next = 0;
+    const illustrated = new Set<string>();
     function walk(node: MarkdownNode, block?: MarkdownNode, insideTable = false) {
       if (["link", "linkReference", "code", "inlineCode", "html", "image"].includes(node.type)) return;
       const owner = node.type === "table" || node.type === "listItem" && !insideTable
@@ -74,7 +76,11 @@ function sourceAnswerCitations(sources: Record<string, SourceQaSource>) {
           if (Object.prototype.hasOwnProperty.call(sources, id)) {
             const anchor = String(++next);
             const holder = owner?.data?.hProperties?.["data-qa-block"] ?? anchor;
-            if (owner) owner.data = {...owner.data, hProperties: {...owner.data?.hProperties, "data-qa-block": holder}};
+            if (owner) {
+              const visualId = illustrated.has(id) ? "" : id;
+              illustrated.add(id);
+              owner.data = {...owner.data, hProperties: {...owner.data?.hProperties, "data-qa-block": holder, "data-qa-visual-ids": [owner.data?.hProperties?.["data-qa-visual-ids"], visualId].filter(Boolean).join(" ")}};
+            }
             parts.push({type: "sourceCitation", data: {hName: "button", hProperties: {
               "data-qa-ref": id, "data-qa-anchor": anchor, "data-qa-owner": owner ? holder : "",
             }}});
@@ -87,6 +93,8 @@ function sourceAnswerCitations(sources: Record<string, SourceQaSource>) {
       });
     }
     walk(tree);
+    const unbound = Object.keys(sources).filter(id => !illustrated.has(id) && sources[id]?.page && sources[id]?.source_type !== "label_package");
+    if (unbound.length) tree.children?.push({type:"unboundSourceVisuals",data:{hName:"div",hProperties:{"data-qa-visual-tail":unbound.join(" ")}}});
   };
 }
 
@@ -97,11 +105,11 @@ const SourceCitationContext = createContext<{
   citationLabels: Map<string, string>;
   open: (selection: ActiveSource) => Promise<void>;
   close: () => void;
-  after: (block: unknown) => React.ReactNode;
+  after: (block: unknown, ids: unknown) => React.ReactNode;
 } | null>(null);
 
-function SourceAfter({block}: {block: unknown}) {
-  return useContext(SourceCitationContext)?.after(block) ?? null;
+function SourceAfter({block, ids}: {block: unknown; ids: unknown}) {
+  return useContext(SourceCitationContext)?.after(block, ids) ?? null;
 }
 
 const sourceQaMarkdownComponents: Components = {
@@ -119,9 +127,12 @@ const sourceQaMarkdownComponents: Components = {
         {citationLabels.get(id) ?? sourceQaLabel(sources[id])}
       </button>;
     },
-    p: ({node, children}) => <><p>{children}</p><SourceAfter block={node?.properties?.["data-qa-block"]}/></>,
-    li: ({node, children, className}) => <li className={className}>{children}<SourceAfter block={node?.properties?.["data-qa-block"]}/></li>,
-    table: ({node, children}) => <><table>{children}</table><SourceAfter block={node?.properties?.["data-qa-block"]}/></>,
+    p: ({node, children}) => <><p>{children}</p><SourceAfter block={node?.properties?.["data-qa-block"]} ids={node?.properties?.["data-qa-visual-ids"]}/></>,
+    li: ({node, children, className}) => <li className={className}>{children}<SourceAfter block={node?.properties?.["data-qa-block"]} ids={node?.properties?.["data-qa-visual-ids"]}/></li>,
+    table: ({node, children}) => <><table>{children}</table><SourceAfter block={node?.properties?.["data-qa-block"]} ids={node?.properties?.["data-qa-visual-ids"]}/></>,
+    div: ({node, children, ...props}) => node?.properties?.["data-qa-visual-tail"]
+      ? <SourceAfter block={undefined} ids={node.properties["data-qa-visual-tail"]}/>
+      : <div {...props}>{children}</div>,
   };
 
 export function SourceQaSources({ value, sessionId, body, presentation, onPrefillEnhanced, retryPrefilled, onRetry, retryLabel = "重试", sourceQaRetryPrefilled }: {
@@ -199,7 +210,13 @@ export function SourceQaSources({ value, sessionId, body, presentation, onPrefil
     </div>
   </section>;
 
-  const after = (block: unknown) => active && block === active.block ? card : null;
+  const after = (block: unknown, ids: unknown) => <>
+    {active && block === active.block ? card : null}
+    <CitationOriginalImages requests={String(ids || "").split(" ").filter(id => sources[id]?.page && sources[id]?.source_type !== "label_package").map(id => ({
+      path: `/chat/sessions/${encodeURIComponent(sessionId)}/source-qa/${encodeURIComponent(value.turn_id)}/sources/${encodeURIComponent(id)}/citation-visuals`,
+      label: `出处 ${id.replace(/^S/, "")} · ${citationLabels.get(id) ?? sourceQaLabel(sources[id])}`,
+    }))} />
+  </>;
 
 
   return <section className="my-2 min-w-0" data-testid="source-qa-result">

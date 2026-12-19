@@ -9,6 +9,9 @@ import {
   type KnowledgeGroundingSource,
 } from "@/lib/knowledge-grounding";
 
+import { CitationOriginalImages, knowledgeVisualRequests } from "./CitationOriginalImages";
+import type { KnowledgeSourceOwner } from "@/lib/knowledge-source-preview";
+
 type CitationBinding = { number: number; source: KnowledgeGroundingSource };
 
 const NON_PROSE = new Set(["link", "linkReference", "code", "inlineCode", "image", "html", "definition", "footnoteDefinition"]);
@@ -21,10 +24,12 @@ function normalizedTitle(value: string): string {
 function remarkGroundedCitations(
   sources: (KnowledgeGroundingSource | null)[],
   bindings: Map<string, CitationBinding>,
+  illustrated: Set<KnowledgeGroundingSource>,
   showUncitedSources: boolean,
 ) {
   return () => (tree: any) => {
     bindings.clear();
+    illustrated.clear();
     const numberByDocument = new Map<string, number>();
     for (const source of sources) {
       if (source && !numberByDocument.has(source.document_id)) {
@@ -78,24 +83,36 @@ function remarkGroundedCitations(
       }
       return null;
     };
-    const visit = (node: any) => {
+    const visit = (node: any, parent?: any) => {
       if (!node || typeof node !== "object" || NON_PROSE.has(node.type) || !Array.isArray(node.children)) return;
+      const owner = ["table", "listItem"].includes(node.type) || (node.type === "paragraph" && !parent) ? node : parent;
       for (let index = 0; index < node.children.length; index += 1) {
         const child = node.children[index];
         const replacement = splitText(child);
         if (replacement) {
+          if (owner) {
+            const tokens = replacement.flatMap(item => {
+              const token = item.data?.hProperties?.["data-pi-citation-token"];
+              const binding = bindings.get(token);
+              if (!binding || illustrated.has(binding.source)) return [];
+              illustrated.add(binding.source);
+              return [token];
+            });
+            const props = owner.data?.hProperties || {};
+            owner.data = {...owner.data, hProperties: {...props, "data-visual-citations": [props["data-visual-citations"], ...tokens].filter(Boolean).join(" ")}};
+          }
           node.children.splice(index, 1, ...replacement);
           index += replacement.length - 1;
           continue;
         }
-        visit(child);
+        visit(child, owner);
       }
     };
     visit(tree);
     // Only prose transformed into actual citation buttons counts as coverage.
     if (!showUncitedSources) return;
     const cited = new Set(Array.from(bindings.values(), binding => binding.source));
-    if (sources.some(source => source && !cited.has(source))) {
+    if (sources.some(source => source && (!cited.has(source) || !illustrated.has(source)))) {
       tree.children.push({ type: "uncitedKnowledgeSources", data: { hName: "div", hProperties: { "data-uncited-knowledge-sources": true } } });
     }
   };
@@ -105,6 +122,7 @@ export function GroundedCitationMarkdown({
   content,
   grounding,
   onSelectSource,
+  sourceOwner,
   showExcerpts = false,
   showUncitedSources = false,
   className = "prose prose-sm max-w-none overflow-x-hidden prose-table:w-full prose-table:table-fixed prose-th:break-words prose-td:break-words prose-pre:whitespace-pre-wrap prose-pre:break-words prose-code:break-words",
@@ -112,22 +130,31 @@ export function GroundedCitationMarkdown({
   content: string;
   grounding?: KnowledgeGrounding | null;
   onSelectSource?: (sourceRef: string) => void;
+  sourceOwner?: KnowledgeSourceOwner | null;
   showExcerpts?: boolean;
   showUncitedSources?: boolean;
   className?: string;
 }) {
   const sources = useMemo(() => knowledgeSourcesInCitationOrder(grounding), [grounding]);
   const bindings = useMemo(() => new Map<string, CitationBinding>(), [content, grounding]);
+  const illustrated = useMemo(() => new Set<KnowledgeGroundingSource>(), [content, grounding]);
   const plugin = useMemo(
-    () => remarkGroundedCitations(sources, bindings, showUncitedSources),
-    [bindings, showUncitedSources, sources],
+    () => remarkGroundedCitations(sources, bindings, illustrated, showUncitedSources),
+    [bindings, illustrated, showUncitedSources, sources],
   );
 
+  const images = (tokens: unknown) => {
+    const selected = String(tokens || "").split(" ").flatMap(token => bindings.get(token) || []);
+    return <CitationOriginalImages requests={knowledgeVisualRequests(sourceOwner, selected.map(b => b.source), selected.map(b => b.number))} />;
+  };
   return <MarkdownRenderer
     content={content}
     className={className}
     remarkPlugins={[plugin]}
     components={{
+      p: ({node, children}) => <><p>{children}</p>{images(node?.properties?.["data-visual-citations"])}</>,
+      li: ({node, children, className}) => <li className={className}>{children}{images(node?.properties?.["data-visual-citations"])}</li>,
+      table: ({node, children}) => <><table>{children}</table>{images(node?.properties?.["data-visual-citations"])}</>,
       button({ node, children, ...props }) {
         const token = node?.properties?.["data-pi-citation-token"] ?? node?.properties?.dataPiCitationToken;
         const binding = typeof token === "string" ? bindings.get(token) : undefined;
@@ -147,6 +174,8 @@ export function GroundedCitationMarkdown({
               [{index + 1}] {source.document_name}{source.page_no ? ` · 第 ${source.page_no} 页` : ""}
             </GroundedCitation>
           ))}
+          <CitationOriginalImages requests={sources.flatMap((source, index) => source && !illustrated.has(source)
+            ? knowledgeVisualRequests(sourceOwner, [source], [index + 1]) : [])} />
         </div>;
       },
     }}

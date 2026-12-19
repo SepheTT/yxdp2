@@ -3562,6 +3562,131 @@ def api_set_document_feedback(
     return result
 
 
+def _validated_controlled_publications(conn, session_id, message_id, current_user):
+    from app.services.document_retrieval_gateway import AuthorizationContext
+    from app.services.document_source_quote_publication_service import (
+        STATUS_PUBLISHED,
+        revalidate_controlled_excerpt_sources_for_commit,
+        validate_controlled_excerpt_result_for_commit,
+    )
+
+    row = fetch_one(
+        conn,
+        """SELECT content,artifact_json,runtime_ref_id FROM chat_messages
+            WHERE session_id=%s AND message_id=%s AND role='assistant'""",
+        (session_id, message_id),
+    )
+    if row is None:
+        raise HTTPException(status_code=404, detail="document_chat_message_not_found")
+    contract = _controlled_contract_for_message(
+        conn,
+        session_id=session_id,
+        actor_user_id=current_user.user_id,
+        message_row=row,
+    )
+    if contract is None:
+        raise HTTPException(status_code=409, detail="controlled_publication_required")
+    try:
+        artifact = json.loads(row.get("artifact_json") or "{}")
+    except (TypeError, ValueError, json.JSONDecodeError) as exc:
+        raise HTTPException(status_code=409, detail="controlled_publication_invalid") from exc
+    raw_publications = artifact.get("composable_evidence_publications")
+    if isinstance(raw_publications, list) and raw_publications:
+        publications = raw_publications
+    else:
+        publication = artifact.get("controlled_excerpt_publication")
+        publications = [publication] if isinstance(publication, dict) else []
+    if not publications or any(not isinstance(item, dict) for item in publications):
+        raise HTTPException(status_code=409, detail="controlled_publication_invalid")
+    context = contract["document_context"]
+    guarded_publications: list[dict[str, Any]] = []
+    for publication in publications:
+        synthetic = {
+            "contract_version": "document-source-excerpt-answer/v1",
+            "answer_status": "answered",
+            "answerability": "not_evaluated",
+            "answer_text": "",
+            "answer_markdown": str(publication.get("body_markdown") or ""),
+            "knowledge_citations": [],
+            "raw_block_matches": [],
+            "publication": publication,
+            "retrieval_meta": {
+                "status": "complete",
+                "failure_kind": None,
+                "candidate_count": len(publication.get("excerpts") or []),
+                "selected_count": len(publication.get("excerpts") or []),
+                "reading_trace": {
+                    "contract_version": "document-source-reading-trace/v2",
+                    "actions": [],
+                    "total_text_bytes": 0,
+                    "model_call_count": 0,
+                    "model_call_limit": 8,
+                    "input_token_estimate": 0,
+                    "model_input_token_limit": 24000,
+                    "model_call_budget_exhausted": False,
+                    "model_input_budget_exhausted": False,
+                    "prompt_tokens": 0,
+                    "completion_tokens": 0,
+                },
+            },
+        }
+        guarded = validate_controlled_excerpt_result_for_commit(synthetic, context=context)
+        guarded = revalidate_controlled_excerpt_sources_for_commit(
+            conn,
+            guarded,
+            context=context,
+            authorization_context=AuthorizationContext(
+                kind="user_chat",
+                actor_user_id=current_user.user_id,
+                session_id=session_id,
+            ),
+        )
+        if (
+            guarded["publication"]["status"] != STATUS_PUBLISHED
+            or guarded["publication"] != publication
+        ):
+            raise HTTPException(status_code=409, detail="controlled_publication_invalid")
+        guarded_publications.append(dict(guarded["publication"]))
+
+    response_parts = artifact.get("composable_response_parts")
+    if isinstance(raw_publications, list):
+        from app.services.agent_default_finalizer_service import (
+            render_composable_response_text,
+        )
+
+        if not isinstance(response_parts, dict):
+            raise HTTPException(status_code=409, detail="controlled_publication_invalid")
+        ordinary = response_parts.get("ordinary")
+        failed_count = response_parts.get("failed_local_qfo_count", 0)
+        if (
+            not isinstance(failed_count, int)
+            or isinstance(failed_count, bool)
+            or failed_count < 0
+        ):
+            raise HTTPException(status_code=409, detail="controlled_publication_invalid")
+        expected_text = render_composable_response_text(
+            ordinary_text=str((ordinary or {}).get("text") or "")
+            if isinstance(ordinary, dict)
+            else "",
+            publications=guarded_publications,
+            failed_local_qfo_count=failed_count,
+        )
+        expected_hashes = [
+            str(publication.get("publication_hash") or "")
+            for publication in guarded_publications
+        ]
+        if (
+            str(row.get("content") or "") != expected_text
+            or response_parts.get("publication_hashes") != expected_hashes
+            or artifact.get("controlled_excerpt_publication") != guarded_publications[-1]
+        ):
+            raise HTTPException(status_code=409, detail="controlled_publication_invalid")
+    elif str(row.get("content") or "") != guarded_publications[0].get("body_markdown"):
+        raise HTTPException(status_code=409, detail="controlled_publication_invalid")
+
+    return guarded_publications
+
+
 @router.get("/sessions/{session_id}/messages/{message_id}/controlled-publication-export")
 def api_export_controlled_publication(
     session_id: str,
@@ -3577,127 +3702,7 @@ def api_export_controlled_publication(
             user_id=current_user.user_id,
             is_admin=(current_user.role or "").lower() == "admin",
         )
-        from app.services.document_retrieval_gateway import AuthorizationContext
-        from app.services.document_source_quote_publication_service import (
-            STATUS_PUBLISHED,
-            revalidate_controlled_excerpt_sources_for_commit,
-            validate_controlled_excerpt_result_for_commit,
-        )
-
-        row = fetch_one(
-            conn,
-            """SELECT content,artifact_json,runtime_ref_id FROM chat_messages
-                WHERE session_id=%s AND message_id=%s AND role='assistant'""",
-            (session_id, message_id),
-        )
-        if row is None:
-            raise HTTPException(status_code=404, detail="document_chat_message_not_found")
-        contract = _controlled_contract_for_message(
-            conn,
-            session_id=session_id,
-            actor_user_id=current_user.user_id,
-            message_row=row,
-        )
-        if contract is None:
-            raise HTTPException(status_code=409, detail="controlled_publication_required")
-        try:
-            artifact = json.loads(row.get("artifact_json") or "{}")
-        except (TypeError, ValueError, json.JSONDecodeError) as exc:
-            raise HTTPException(status_code=409, detail="controlled_publication_invalid") from exc
-        raw_publications = artifact.get("composable_evidence_publications")
-        if isinstance(raw_publications, list) and raw_publications:
-            publications = raw_publications
-        else:
-            publication = artifact.get("controlled_excerpt_publication")
-            publications = [publication] if isinstance(publication, dict) else []
-        if not publications or any(not isinstance(item, dict) for item in publications):
-            raise HTTPException(status_code=409, detail="controlled_publication_invalid")
-        context = contract["document_context"]
-        guarded_publications: list[dict[str, Any]] = []
-        for publication in publications:
-            synthetic = {
-                "contract_version": "document-source-excerpt-answer/v1",
-                "answer_status": "answered",
-                "answerability": "not_evaluated",
-                "answer_text": "",
-                "answer_markdown": str(publication.get("body_markdown") or ""),
-                "knowledge_citations": [],
-                "raw_block_matches": [],
-                "publication": publication,
-                "retrieval_meta": {
-                    "status": "complete",
-                    "failure_kind": None,
-                    "candidate_count": len(publication.get("excerpts") or []),
-                    "selected_count": len(publication.get("excerpts") or []),
-                    "reading_trace": {
-                        "contract_version": "document-source-reading-trace/v2",
-                        "actions": [],
-                        "total_text_bytes": 0,
-                        "model_call_count": 0,
-                        "model_call_limit": 8,
-                        "input_token_estimate": 0,
-                        "model_input_token_limit": 24000,
-                        "model_call_budget_exhausted": False,
-                        "model_input_budget_exhausted": False,
-                        "prompt_tokens": 0,
-                        "completion_tokens": 0,
-                    },
-                },
-            }
-            guarded = validate_controlled_excerpt_result_for_commit(synthetic, context=context)
-            guarded = revalidate_controlled_excerpt_sources_for_commit(
-                conn,
-                guarded,
-                context=context,
-                authorization_context=AuthorizationContext(
-                    kind="user_chat",
-                    actor_user_id=current_user.user_id,
-                    session_id=session_id,
-                ),
-            )
-            if (
-                guarded["publication"]["status"] != STATUS_PUBLISHED
-                or guarded["publication"] != publication
-            ):
-                raise HTTPException(status_code=409, detail="controlled_publication_invalid")
-            guarded_publications.append(dict(guarded["publication"]))
-
-        response_parts = artifact.get("composable_response_parts")
-        if isinstance(raw_publications, list):
-            from app.services.agent_default_finalizer_service import (
-                render_composable_response_text,
-            )
-
-            if not isinstance(response_parts, dict):
-                raise HTTPException(status_code=409, detail="controlled_publication_invalid")
-            ordinary = response_parts.get("ordinary")
-            failed_count = response_parts.get("failed_local_qfo_count", 0)
-            if (
-                not isinstance(failed_count, int)
-                or isinstance(failed_count, bool)
-                or failed_count < 0
-            ):
-                raise HTTPException(status_code=409, detail="controlled_publication_invalid")
-            expected_text = render_composable_response_text(
-                ordinary_text=str((ordinary or {}).get("text") or "")
-                if isinstance(ordinary, dict)
-                else "",
-                publications=guarded_publications,
-                failed_local_qfo_count=failed_count,
-            )
-            expected_hashes = [
-                str(publication.get("publication_hash") or "")
-                for publication in guarded_publications
-            ]
-            if (
-                str(row.get("content") or "") != expected_text
-                or response_parts.get("publication_hashes") != expected_hashes
-                or artifact.get("controlled_excerpt_publication") != guarded_publications[-1]
-            ):
-                raise HTTPException(status_code=409, detail="controlled_publication_invalid")
-        elif str(row.get("content") or "") != guarded_publications[0].get("body_markdown"):
-            raise HTTPException(status_code=409, detail="controlled_publication_invalid")
-
+        guarded_publications = _validated_controlled_publications(conn, session_id, message_id, current_user)
         payload = "\n\n---\n\n".join(
             str(publication["body_markdown"])
             for publication in guarded_publications
@@ -3720,6 +3725,74 @@ def api_export_controlled_publication(
         )
 
 
+def _validated_document_answer_source(conn, session_id, message_id, source_key, current_user):
+    if not re.fullmatch(r"(?:approved|raw|runtime|structure|visual_page)_[0-9a-f]{32}", source_key):
+        raise HTTPException(status_code=400, detail="document_source_key_invalid")
+    session = _require_session_access(
+        conn,
+        session_id,
+        user_id=current_user.user_id,
+        is_admin=(current_user.role or "").lower() == "admin",
+    )
+    # Exactly one of the two shapes owns this session. A document-set
+    # session validates its whole pinned set before any source lookup, so
+    # a source key can never broaden the pinned scope.
+    is_runtime_source = source_key.startswith("runtime_")
+    context = _document_context(session)
+    set_context = _document_set_context(session)
+    if not is_runtime_source and not context and not set_context:
+        raise HTTPException(status_code=409, detail="document_context_required")
+    from app.services.document_distillation_lifecycle_service import (
+        validate_document_set_context,
+        validate_pinned_context,
+        validate_pinned_source_context,
+    )
+
+    try:
+        if is_runtime_source:
+            document_contexts = []
+            run_dir = None
+            lookup_run_id = ""
+        elif set_context:
+            validate_document_set_context(conn, set_context)
+            document_contexts = [
+                document
+                for document in set_context.get("documents") or []
+                if isinstance(document, dict)
+            ]
+            run_dir = None
+            lookup_run_id = ""
+        else:
+            if context.get("context_type") == "document_source_qa":
+                validate_pinned_source_context(conn, context)
+            else:
+                validate_pinned_context(conn, context)
+            document_contexts = [context]
+            candidate_run_dir = _document_run_dir(context)
+            run_dir = candidate_run_dir if candidate_run_dir and candidate_run_dir.is_dir() else None
+            lookup_run_id = str(
+                context.get("source_run_id") or context.get("run_id") or ""
+            )
+        result = load_document_answer_source(
+            conn,
+            session_id=session_id,
+            message_id=message_id,
+            source_key=source_key,
+            run_dir=run_dir,
+            source_run_id=lookup_run_id,
+            document_contexts=document_contexts,
+            user_id=current_user.user_id,
+            role=str(current_user.role or ""),
+        )
+    except ValueError as exc:
+        if str(exc) == "document_version_superseded":
+            raise HTTPException(status_code=409, detail="document_version_superseded") from exc
+        if str(exc) == "document_context_content_hash_mismatch":
+            raise HTTPException(status_code=409, detail="document_knowledge_updated_new_session_required") from exc
+        raise _document_interaction_error(exc) from exc
+    return result
+
+
 @router.get("/sessions/{session_id}/messages/{message_id}/document-sources/{source_key}")
 def api_get_document_answer_source(
     session_id: str,
@@ -3727,71 +3800,8 @@ def api_get_document_answer_source(
     source_key: str,
     current_user: CurrentUser = Depends(get_current_user),
 ) -> dict[str, Any]:
-    if not re.fullmatch(r"(?:approved|raw|runtime|structure|visual_page)_[0-9a-f]{32}", source_key):
-        raise HTTPException(status_code=400, detail="document_source_key_invalid")
     with get_conn() as conn:
-        session = _require_session_access(
-            conn,
-            session_id,
-            user_id=current_user.user_id,
-            is_admin=(current_user.role or "").lower() == "admin",
-        )
-        # Exactly one of the two shapes owns this session. A document-set
-        # session validates its whole pinned set before any source lookup, so
-        # a source key can never broaden the pinned scope.
-        is_runtime_source = source_key.startswith("runtime_")
-        context = _document_context(session)
-        set_context = _document_set_context(session)
-        if not is_runtime_source and not context and not set_context:
-            raise HTTPException(status_code=409, detail="document_context_required")
-        from app.services.document_distillation_lifecycle_service import (
-            validate_document_set_context,
-            validate_pinned_context,
-            validate_pinned_source_context,
-        )
-
-        try:
-            if is_runtime_source:
-                document_contexts = []
-                run_dir = None
-                lookup_run_id = ""
-            elif set_context:
-                validate_document_set_context(conn, set_context)
-                document_contexts = [
-                    document
-                    for document in set_context.get("documents") or []
-                    if isinstance(document, dict)
-                ]
-                run_dir = None
-                lookup_run_id = ""
-            else:
-                if context.get("context_type") == "document_source_qa":
-                    validate_pinned_source_context(conn, context)
-                else:
-                    validate_pinned_context(conn, context)
-                document_contexts = [context]
-                candidate_run_dir = _document_run_dir(context)
-                run_dir = candidate_run_dir if candidate_run_dir and candidate_run_dir.is_dir() else None
-                lookup_run_id = str(
-                    context.get("source_run_id") or context.get("run_id") or ""
-                )
-            result = load_document_answer_source(
-                conn,
-                session_id=session_id,
-                message_id=message_id,
-                source_key=source_key,
-                run_dir=run_dir,
-                source_run_id=lookup_run_id,
-                document_contexts=document_contexts,
-                user_id=current_user.user_id,
-                role=str(current_user.role or ""),
-            )
-        except ValueError as exc:
-            if str(exc) == "document_version_superseded":
-                raise HTTPException(status_code=409, detail="document_version_superseded") from exc
-            if str(exc) == "document_context_content_hash_mismatch":
-                raise HTTPException(status_code=409, detail="document_knowledge_updated_new_session_required") from exc
-            raise _document_interaction_error(exc) from exc
+        result = _validated_document_answer_source(conn, session_id, message_id, source_key, current_user)
         conn.rollback()
     return result
 
@@ -3891,6 +3901,66 @@ def api_download_chat_knowledge_source(
             "Content-Disposition": _chat_knowledge_source_disposition(resolved.original_name),
         },
     )
+
+
+@router.get("/sessions/{session_id}/messages/{message_id}/knowledge-sources/{source_ref}/citation-visuals")
+@router.get("/sessions/{session_id}/messages/{message_id}/knowledge-sources/{source_ref}/citation-visuals/{image_id}")
+def api_chat_knowledge_citation_visuals(session_id: str, message_id: str, source_ref: str,
+                                        image_id: str | None = None, full_page: bool = False,
+                                        current_user: CurrentUser = Depends(get_current_user)):
+    from app.services.citation_visual_service import prepare_for_view, visual_response
+    with get_conn() as conn:
+        resolved = _resolve_chat_message_knowledge_source_or_404(
+            conn, session_id=session_id, message_id=message_id, source_ref=source_ref, current_user=current_user)
+        citation = prepare_for_view(conn, resolved.citation_pointer or {}, current_user, resolved=resolved)
+        conn.rollback()
+    return visual_response(citation, image_id, full_page)
+
+
+@router.get("/sessions/{session_id}/messages/{message_id}/controlled-publications/{publication_hash}/sources/{source_ref}/citation-visuals")
+@router.get("/sessions/{session_id}/messages/{message_id}/controlled-publications/{publication_hash}/sources/{source_ref}/citation-visuals/{image_id}")
+def api_controlled_citation_visuals(session_id: str, message_id: str, publication_hash: str, source_ref: str,
+                                   image_id: str | None = None, full_page: bool = False,
+                                   current_user: CurrentUser = Depends(get_current_user)):
+    from app.services.citation_visual_service import prepare_for_view, visual_response
+    with get_conn() as conn:
+        _require_session_owner(conn, session_id, current_user.user_id)
+        publications = _validated_controlled_publications(conn, session_id, message_id, current_user)
+        matches = [(p, e) for p in publications if p.get('publication_hash') == publication_hash
+                   for e in p.get('excerpts', []) if e.get('source_ref') == source_ref]
+        if len(matches) != 1:
+            raise HTTPException(404, 'citation source unavailable')
+        publication, excerpt = matches[0]
+        doc = excerpt.get('document') or publication.get('document') or {}
+        citation = prepare_for_view(conn, {**doc, **excerpt}, current_user)
+        conn.rollback()
+    return visual_response(citation, image_id, full_page)
+
+
+@router.get("/sessions/{session_id}/messages/{message_id}/document-sources/{source_key}/citation-visuals")
+@router.get("/sessions/{session_id}/messages/{message_id}/document-sources/{source_key}/citation-visuals/{image_id}")
+def api_document_citation_visuals(session_id: str, message_id: str, source_key: str,
+                                 image_id: str | None = None, full_page: bool = False,
+                                 current_user: CurrentUser = Depends(get_current_user)):
+    from app.services.citation_visual_service import prepare_for_view, visual_response
+    with get_conn() as conn:
+        _require_session_owner(conn, session_id, current_user.user_id)
+        original = _validated_document_answer_source(conn, session_id, message_id, source_key, current_user)
+        row = fetch_one(conn, "SELECT artifact_json FROM chat_messages WHERE session_id=%s AND message_id=%s", (session_id, message_id))
+        answer = loads_json(row['artifact_json'], {}).get('document_grounded_answer') or {}
+        matches = [m for m in answer.get('raw_block_matches', []) if m.get('source_key') == source_key]
+        citation = None
+        if len(matches) == 1:
+            match = matches[0]
+            if match.get('source_bucket') == 'ordinary_kb':
+                citation = prepare_for_view(conn, {**match, 'document_id': match.get('doc_id'),
+                                                   'parse_run_id': match.get('run_id'),
+                                                   'page_no': original.get('page_no')}, current_user)
+            elif original.get('source_kind') == 'document_structure':
+                citation = prepare_for_view(conn, {**match, 'page_no': original.get('page_no')},
+                                            current_user, structural_source=True)
+        conn.rollback()
+    return visual_response(citation, image_id, full_page)
 
 
 def _chat_knowledge_source_disposition(original_name: str) -> str:
@@ -4214,33 +4284,51 @@ def _validate_document_answer_mode(ingress_owner: str, mode: str) -> None:
         )
 
 
+def _validated_source_qa_unit(conn, session_id, turn_id, source_id, current_user):
+    from app.services.source_qa_service import load_turn, revalidate_for_view
+    from app.services.source_qa_contract import object_value
+    _require_session_owner(conn, session_id, current_user.user_id)
+    turn, frozen = load_turn(turn_id)
+    if turn["chat_session_id"] != session_id or frozen["actor_user_id"] != current_user.user_id:
+        raise HTTPException(404, "source_qa_source_missing")
+    state = object_value(turn["dispatch_context_json"]).get("source_qa_execution", {})
+    if source_id not in state.get("result", {}).get("source_ids", []):
+        raise HTTPException(404, "source_qa_source_missing")
+    source = state["sources"][source_id]
+    try:
+        revalidate_for_view(conn, frozen, source)
+    except ValueError as exc:
+        if str(exc) == "reading_permission_denied":
+            raise HTTPException(403, "source_qa_source_permission_changed") from exc
+        if str(exc) == "reading_source_unavailable":
+            raise HTTPException(404, "source_qa_source_unavailable") from exc
+        if str(exc) == 'label_source_package_changed':
+            raise HTTPException(409, 'label_source_package_changed') from exc
+        raise HTTPException(409, "source_qa_source_changed") from exc
+    return source
+
+
 @router.get("/sessions/{session_id}/source-qa/{turn_id}/sources/{source_id}")
 def api_source_qa_source(session_id: str, turn_id: str, source_id: str,
                          current_user: CurrentUser = Depends(get_current_user)):
-    from app.services.source_qa_service import load_turn, revalidate_for_view
-    from app.services.source_qa_contract import object_value
     with get_conn() as conn:
-        _require_session_owner(conn, session_id, current_user.user_id)
-        turn, frozen = load_turn(turn_id)
-        if turn["chat_session_id"] != session_id or frozen["actor_user_id"] != current_user.user_id:
-            raise HTTPException(404, "source_qa_source_missing")
-        state = object_value(turn["dispatch_context_json"]).get("source_qa_execution", {})
-        if source_id not in state.get("result", {}).get("source_ids", []):
-            raise HTTPException(404, "source_qa_source_missing")
-        source = state["sources"][source_id]
-        try:
-            revalidate_for_view(conn, frozen, source)
-        except ValueError as exc:
-            if str(exc) == "reading_permission_denied":
-                raise HTTPException(403, "source_qa_source_permission_changed") from exc
-            if str(exc) == "reading_source_unavailable":
-                raise HTTPException(404, "source_qa_source_unavailable") from exc
-            if str(exc) == 'label_source_package_changed':
-                raise HTTPException(409, 'label_source_package_changed') from exc
-            raise HTTPException(409, "source_qa_source_changed") from exc
+        source = _validated_source_qa_unit(conn, session_id, turn_id, source_id, current_user)
         from app.services.label_qa_source_service import public_metadata
         return {"text": source["text"], "title": source.get("doc_title"), "page": source.get("page_no"), "locator": source.get("paragraph_id"),
                 **(public_metadata(source) if source.get('source_type') == 'label_package' else {})}
+
+
+@router.get("/sessions/{session_id}/source-qa/{turn_id}/sources/{source_id}/citation-visuals")
+@router.get("/sessions/{session_id}/source-qa/{turn_id}/sources/{source_id}/citation-visuals/{image_id}")
+def api_source_qa_citation_visuals(session_id: str, turn_id: str, source_id: str,
+                                  image_id: str | None = None, full_page: bool = False,
+                                  current_user: CurrentUser = Depends(get_current_user)):
+    from app.services.citation_visual_service import prepare_for_view, visual_response
+    with get_conn() as conn:
+        source = _validated_source_qa_unit(conn, session_id, turn_id, source_id, current_user)
+        citation = prepare_for_view(conn, source, current_user)
+        conn.rollback()
+    return visual_response(citation, image_id, full_page)
 
 
 @router.get("/sessions/{session_id}/messages/{message_id}/evidence-sources/{source_ref}")

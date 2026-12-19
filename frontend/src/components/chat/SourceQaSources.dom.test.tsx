@@ -80,6 +80,7 @@ async function main() {
     S3: { title: `${labelTitle}-合成厂家-49mg.pdf`, page: 1 },
   };
   globalThis.fetch = async input => {
+    if (String(input).includes("/citation-visuals")) return Response.json({state:"not_required", pages:[]});
     assert.ok(String(input).endsWith("/sources/S2"));
     return Response.json({ ...labelCitations.S2, text: "97mg 的合成原文" });
   };
@@ -282,6 +283,60 @@ async function main() {
   const listCitation=screen.getByRole("button",{name:"资料甲 · 第 1 页"});
   fireEvent.click(listCitation);
   assert.equal(screen.getByRole("region",{name:/原文 · 资料甲/}).parentElement,listCitation.closest("li"));
+  cleanup();
+  // Multiple visible references load their own permission list; no automatic
+  // selection of the interactive original-text card, even when images coincide.
+  const visualPaths: string[] = [];
+  const png = new Blob([new Uint8Array([137, 80, 78, 71])], {type:"image/png"});
+  const bytes = await png.arrayBuffer();
+  const digest = Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256", bytes)), v => v.toString(16).padStart(2,"0")).join("");
+  globalThis.fetch = async input => {
+    const path = String(input);
+    visualPaths.push(path);
+    if (path.endsWith("/citation-visuals")) {
+      const id = path.includes("/S3/") ? "other-frame" : "same-frame";
+      return Response.json({state:"required", pages:[{image_id:id,page_no:1,kind:"crop",width:100,height:50,
+        sha256:digest,full_page_allowed:false}]});
+    }
+    return new Response(png);
+  };
+  const imageView = render(<SourceQaSources sessionId="s" value={{version:"source-qa/v2",turn_id:"images",sources:{
+    S1:{title:"资料甲",page:1},S2:{title:"资料甲",page:1},S3:{title:"资料甲",page:1}}}} body="合成结论 [S1][S2][S3]。" />);
+  await waitFor(() => assert.equal(imageView.container.querySelectorAll("figure img").length,2));
+  const captions = [...imageView.container.querySelectorAll("figcaption")].map(node=>node.textContent || "");
+  assert.equal(captions.length,2);
+  assert.match(captions[0],/出处 1.*出处 2/);
+  assert.match(captions[1],/出处 3/);
+  assert.equal(visualPaths.filter(path=>path.endsWith("/citation-visuals")).length,3);
+  assert.equal(visualPaths.filter(path=>!path.endsWith("/citation-visuals")).length,2);
+  assert.equal(screen.queryByRole("region",{name:/原文 ·/}),null);
+  assert.equal(screen.queryByRole("button",{name:"查看整页"}),null);
+  cleanup();
+  visualPaths.length = 0;
+  const grounding = {status:"used" as const, scope:"synthetic", sources:["ref-one", "ref-two", "ref-three"].map(source_ref => ({
+    source_ref, document_id:"synthetic-doc", document_name:"合成资料", source_kind:"kb" as const,
+    locator_kind:"chunk" as const, page_no:1, usage:"citation" as const,
+  }))};
+  const ordinary = renderMessage(<MessageBubble message={{id:"plain",role:"assistant",content:"## 标题[3]\n\n结论[1][2]。\n\n再次引用[1]。"} as never}
+    sessionId="s" artifactPanelState={{isOpen:false}} knowledgeGrounding={grounding}
+    knowledgeSourceOwner={{runtime:"chat",sessionId:"s",messageId:"saved-message"}} />);
+  await waitFor(() => assert.equal(ordinary.container.querySelectorAll("figure img").length,2));
+  const ordinaryCaptions = [...ordinary.container.querySelectorAll("figcaption")].map(node=>node.textContent || "");
+  assert.match(ordinaryCaptions[0],/出处 1.*出处 2/);
+  assert.match(ordinaryCaptions[1],/出处 3/);
+  assert.equal(visualPaths.filter(path => path.endsWith("/citation-visuals")).length,3);
+  assert.ok(visualPaths.filter(path => path.endsWith("/citation-visuals")).every(path=>path.includes("/messages/saved-message/")));
+  cleanup();
+  visualPaths.length = 0;
+  const pinnedResult = {skill_name:"合成技能", run_id:"stored-skill-run", output:"技能结论", output_format:"markdown", knowledge_grounding:grounding};
+  const pinned = renderMessage(<MessageBubble message={{id:"pinned",role:"assistant",content:"技能结论",parts:[
+    {type:"tool-invocation",toolInvocation:{toolCallId:"pinned-skill",toolName:"run_skill",state:"result",args:{},result:JSON.stringify(pinnedResult)}},
+    {type:"text",text:"技能结论"},
+  ]} as never} sessionId="s" artifactPanelState={{isOpen:false}} isInitialHistoryMessage />);
+  await waitFor(() => assert.equal(pinned.container.querySelectorAll("figure img").length,1));
+  assert.match(pinned.container.querySelector("figcaption")?.textContent || "",/出处 1.*出处 2.*出处 3/);
+  assert.equal(visualPaths.filter(path => path.endsWith("/citation-visuals")).length,3);
+  assert.ok(visualPaths.filter(path => path.endsWith("/citation-visuals")).every(path=>path.includes("/skill-runs/stored-skill-run/")));
   cleanup();
   const paired=<SourceQaSources sessionId="s" value={{version:"source-qa/v2",turn_id:"f",status:"failed",
     failure:{kind:"verification"},technical_details:{error_code:"SourceQaError: synthetic-code"}}} body=""/>;

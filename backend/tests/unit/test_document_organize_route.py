@@ -32,9 +32,10 @@ TEXTS = ['儿科相关用药：合成药甲，年龄超说明书，推荐用法�
 
 def canonical_pages(conn, fid, did, *, user_id, texts, page_start):
     parse, projection = [uuid.uuid4().hex for _ in range(2)]
+    source_sha = conn.execute('SELECT file_sha256 FROM files WHERE file_id=%s', (fid,)).fetchone()['file_sha256']
     conn.execute('''INSERT INTO document_parse_runs(parse_run_id,source_document_id,source_file_id,
-        source_file_sha256,parse_strategy,parse_status,created_by,created_at,updated_at)
-        VALUES(%s,%s,%s,'synthetic','fast','success',%s,'test','test')''', (parse,did,fid,user_id))
+        source_file_sha256,document_ir_hash,parse_strategy,parse_status,created_by,created_at,updated_at)
+        VALUES(%s,%s,%s,%s,'synthetic','fast','success',%s,'test','test')''', (parse,did,fid,source_sha,user_id))
     conn.execute('''INSERT INTO document_structure_annotations(annotation_id,source_document_id,parse_run_id,
         document_ir_hash,schema_version,ruleset_version,annotation_identity_hash,status,created_at,updated_at)
         VALUES(%s,%s,%s,'synthetic','v3','synthetic',%s,'verified','test','test')''', (projection,did,parse,projection))
