@@ -33,7 +33,9 @@ _MARKER = re.compile(r"\\|\^|_\{|\$")
 _PATH = re.compile(r'(?i)(?:[A-Z]:[\\/]|(?:https?|file)://|(?:latex)?images/|\.(?:png|jpg|pdf)\b|\x60)')
 _SEGMENTED_IDENTIFIER = re.compile(r"[A-Za-z][A-Za-z0-9]*_\{\d+\}\s*-\s*(?:\([A-Za-z0-9-]+\)|[A-Za-z0-9]+)\s*-\s*[A-Za-z0-9]+")
 _UNICODE_SCRIPT = re.compile(r"[¹²³\u2070-\u209f\u1d2c-\u1d7f\u1d9b-\u1dbf]")
-_CONTINUATION_OPERATOR = r"(?:[=+*/^_−±×÷≈≠≤≥<>-]|\\(?:times|div|cdot|pm|approx|leq?|geq?|neq?)(?![A-Za-z]))"
+_CONTINUATION_OPERATOR = r"(?:[=+*/^_−±×÷·⋅≈≠≤≥<>-]|\\(?:times|div|cdot|pm|approx|leq?|geq?|neq?)(?![A-Za-z]))"
+_MATH_DELIMITER = re.compile(r"\$\$?|\\[\[\]()]")
+_MATH_CLOSER = {"$": "$", "$$": "$$", "\\[": "\\]", "\\(": "\\)"}
 
 
 @dataclass(frozen=True)
@@ -74,13 +76,25 @@ def blocked_formula_fragments(fragments: list[str]) -> set[int]:
         if previous_index is not None and (re.search(_CONTINUATION_OPERATOR + r"\s*$", previous)
                                            or re.match(r"\s*" + _CONTINUATION_OPERATOR, fragment)):
             blocked.update((previous_index, index))
-        if depth or math_delimiter or pending or _MARKER.search(fragment):
+        # A fragment opening with a brace may be the next argument of the
+        # preceding formula (\frac{1} + {...}); neither side is independent.
+        if previous_index is not None and fragment.lstrip().startswith("{") and _MARKER.search(previous):
+            blocked.update((previous_index, index))
+        # A standalone brace is outer syntax too: it must open or close the
+        # expression it belongs to, even without a macro in the same fragment.
+        if depth or math_delimiter or pending or _MARKER.search(fragment) or re.search(r"[{}]", fragment):
             if depth or math_delimiter or pending:
                 blocked.add(index)
             depth += fragment.count("{") - fragment.count("}")
-            for delimiter in re.findall(r"\${1,2}", fragment):
+            for delimiter in _MATH_DELIMITER.findall(fragment):
                 if math_delimiter is None:
-                    math_delimiter = delimiter
+                    if delimiter in _MATH_CLOSER:
+                        math_delimiter = _MATH_CLOSER[delimiter]
+                    else:
+                        # A closer without its opener: the opener lies before.
+                        blocked.add(index)
+                        if previous_index is not None:
+                            blocked.add(previous_index)
                 elif delimiter == math_delimiter:
                     math_delimiter = None
             trailing = re.search(r"\\([A-Za-z]+)\s*$", fragment)

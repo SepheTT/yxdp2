@@ -85,6 +85,15 @@ class FormulaTests(unittest.TestCase):
                 self.assertEqual(readable_formula_text(raw + "\n10^{-5}"), raw + "\n10⁻⁵")
         self.assertEqual(readable_formula_text(r"37\circ"), "37°")
 
+    def test_standalone_braces_math_delimiters_and_dot_continuation(self):
+        for raw in ("\\frac{1}\n{\n10^{2}\n}", "\\[\n10^{2}\n\\]", "\\(\n10^{2}\n\\)",
+                    "10^{2}\n·3", "10^{2}\n×3", "10^{2}\n⋅3", "3·\n10^{2}", r"\[10^{2}\]"):
+            with self.subTest(raw=raw):
+                self.assertEqual(readable_formula_text(raw), raw)
+                self.assertEqual(formula_query_variants(raw), [raw])
+                self.assertEqual(readable_formula_text(raw + "\n10^{-5}"), raw + "\n10⁻⁵")
+        self.assertEqual(readable_formula_text("说明\n10^{-5}"), "说明\n10⁻⁵")
+
 
 class FormulaRetrievalTests(unittest.TestCase):
     def test_actual_hybrid_lexical_entry_queries_both_variants_once(self):
@@ -201,6 +210,25 @@ class ProjectionCleanupTests(unittest.TestCase):
                 _, new = build(ir)
                 self.assertEqual([projection.projection_display_text(c) for c in new["chunks"]],
                                  fragments[:-1] + ["10⁻⁵"])
+
+    def test_split_braces_delimiters_and_dot_continuation_blocks(self):
+        for raw in ([r"\frac{1}", "{", r"10^{2}", "}"], [r"\[", r"10^{2}", r"\]"],
+                    [r"\(", r"10^{2}", r"\)"], [r"10^{2}", "·3"], [r"10^{2}", "×3"]):
+            with self.subTest(raw=raw):
+                blocks = raw + [r"10^{-5}"]
+                ir = fixture([_block(f"b{i}", i+1, text) for i, text in enumerate(blocks)])
+                annotation, new = build(ir)
+                self.assertEqual([projection.projection_display_text(c) for c in new["chunks"]],
+                                 raw + ["10⁻⁵"])
+                index = next(i for i, c in enumerate(new["chunks"]) if c["search_text"] == r"10^{2}")
+                self.assert_replay_rejects_search(ir, annotation, new, index, "10²")
+                joined = "\n".join(raw)
+                ir = fixture([_block("b", 1, joined), _block("safe", 2, r"10^{-5}")])
+                annotation, new = build(ir)
+                self.assertEqual(projection.projection_display_text(new["chunks"][0]), joined)
+                self.assertEqual(projection.projection_display_text(new["chunks"][1]), "10⁻⁵")
+                self.assert_replay_rejects_search(ir, annotation, new, 0,
+                                                  new["chunks"][0]["search_text"].replace(r"10^{2}", "10²"))
 
     def test_independent_tables_do_not_share_formula_decisions_by_text(self):
         from app.services.document_page_text_repair_service import _unaffected_evidence_fingerprint
