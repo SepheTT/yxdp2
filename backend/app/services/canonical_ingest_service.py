@@ -40,8 +40,6 @@ from app.services.document_retrieval_projection_service import (
     build_document_retrieval_projection,
     build_kb_retrieval_projection_v3,
     new_projection_id,
-    parser_self_description_chunk_policy,
-    projection_v3_identity_hash,
     retrieval_payload,
     retrieval_payload_v3,
     validate_document_retrieval_projection_v3,
@@ -707,30 +705,33 @@ def _resolve_v3_derived_layers(
     conn.commit()
 
     embedding_identity = _embedding_identity_from_settings()
-    from app.services.document_reading_group_service import READING_GROUP_POLICY
-    from app.services.document_retrieval_projection_service import BODY_SOURCE_POLICY, TABLE_CONTINUATION_POLICY
-    from app.services.document_structure_contract import FIGURE_CAPTION_POLICY, FIGURE_TEXT_POLICY
-    projection_identity = projection_v3_identity_hash(
-        document_ir_hash=ir_hash,
-        annotation_hash=str(annotation["annotation_hash"]),
-        chunk_policy={
-            "tokenizer_version": contract.UNICODE_TOKENIZER_VERSION,
-            "child_max_tokens": contract.CHILD_TOKEN_CAP,
-            "token_overlap": contract.OVERSIZED_SENTENCE_OVERLAP_TOKENS,
-            "parent_max_tokens": contract.PARENT_TOKEN_CAP,
-            "sentence_boundary_policy": "unicode_sentence_then_oversized_token_window/v1",
-            "reading_group_policy": READING_GROUP_POLICY,
-            "body_source_policy": BODY_SOURCE_POLICY,
-            "table_continuation_policy": TABLE_CONTINUATION_POLICY,
-            "figure_text_policy": FIGURE_TEXT_POLICY,
-            "figure_caption_policy": FIGURE_CAPTION_POLICY,
-            **parser_self_description_chunk_policy(document_ir),
-            **({EXCLUDED_PAGES: ocr_pages} if ocr_pages else {}),
-        },
-        lexical_analyzer_version=contract.LEXICAL_ANALYZER_VERSION,
+    # The active rules depend on the actual original-window boundaries.
+    # Build once in memory before looking up a reusable identity. A document
+    # whose derived content is unchanged keeps its historical policy identity.
+    previous_chunk_policy = None
+    active_projection_id = document.get("active_retrieval_projection_id")
+    if active_projection_id and document.get("active_parse_run_id") == parse_run_id:
+        active_row = fetch_one(
+            conn,
+            """SELECT * FROM document_retrieval_projections
+               WHERE projection_id=%s AND source_document_id=%s AND parse_run_id=%s
+                 AND status='active'""",
+            (active_projection_id, doc_id, parse_run_id),
+        )
+        if active_row and active_row.get("structure_annotation_id") == annotation["annotation_id"]:
+            previous = projection_repo.load_retrieval_projection(dict(active_row), document_ir=document_ir)
+            previous_chunk_policy = previous["chunk_policy"]
+    candidate = build_kb_retrieval_projection_v3(
+        document,
+        document_ir,
+        annotation,
+        projection_id=new_projection_id(),
         embedding_identity=embedding_identity,
-        table_page_safety_hash=str((table_page_safety or {}).get("receipt_hash") or ""),
+        table_page_safety=table_page_safety,
+        ocr_excluded_pages=ocr_pages,
+        previous_chunk_policy=previous_chunk_policy,
     )
+    projection_identity = candidate["projection_identity_hash"]
     heartbeat.fence(conn)
     requests.record_incremental_request_identity(
         conn,
@@ -757,15 +758,7 @@ def _resolve_v3_derived_layers(
         projection_outcome = "reused"
         target_write_token = str(projection_row["write_token"])
     else:
-        projection = build_kb_retrieval_projection_v3(
-            document,
-            document_ir,
-            annotation,
-            projection_id=new_projection_id(),
-            embedding_identity=embedding_identity,
-            table_page_safety=table_page_safety,
-            ocr_excluded_pages=ocr_pages,
-        )
+        projection = candidate
         if str(projection.get("projection_identity_hash") or "") != projection_identity:
             raise CanonicalIngestError(
                 contract.STAGE_RETRIEVAL_PROJECTION_BUILT,

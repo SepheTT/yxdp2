@@ -125,7 +125,7 @@ class ProjectionTests(unittest.TestCase):
         return {"item_id": item_id, "type": kind, "page_idx": 0, "bbox": [100, y, 900, y + 40],
                 "content": {"text": text}}
 
-    def build(self, items):
+    def build(self, items, *, cleanup_policy="current"):
         from app.services.document_distillation_ir_service import build_document_ir
         from app.services.document_distillation_pipeline import build_source_packet
         from app.services.document_retrieval_projection_service import (
@@ -152,12 +152,14 @@ class ProjectionTests(unittest.TestCase):
                                                          annotation_id="a")
         projection = build_document_retrieval_projection_v3(
             ir, annotation, source_document_id="d", parse_run_id="p", projection_id="v",
-            embedding_identity={"model": "fixture", "revision": "1", "dimension": 8})
+            embedding_identity={"model": "fixture", "revision": "1", "dimension": 8},
+            cleanup_policy=cleanup_policy)
         validate_document_retrieval_projection_v3(projection, document_ir=ir, structure_annotation=annotation)
-        self.assertEqual(
-            projection["chunk_policy"].get("parser_self_description_policy"),
-            parser_self_description_chunk_policy(ir).get("parser_self_description_policy"),
-        )
+        if cleanup_policy == "legacy":
+            self.assertEqual(
+                projection["chunk_policy"].get("parser_self_description_policy"),
+                parser_self_description_chunk_policy(ir).get("parser_self_description_policy"),
+            )
         return ir, annotation, projection
 
     def test_self_description_excluded_with_reason_and_heading_context_dropped(self):
@@ -167,7 +169,7 @@ class ProjectionTests(unittest.TestCase):
             self._item("i2", "text", 200, body),
             self._item("i3", "text", 300, QR),
             self._item("i4", "text", 400, "[QR Code]"),
-        ])
+        ], cleanup_policy="legacy")
         texts = [chunk["evidence_text"] for chunk in projection["chunks"]]
         self.assertEqual(texts, [body])
         self.assertEqual(projection["chunk_policy"]["parser_self_description_policy"],
@@ -216,7 +218,8 @@ class ProjectionTests(unittest.TestCase):
         with patch.object(projection_service, "projection_parser_self_description_ids", return_value=set()):
             legacy = projection_service.build_document_retrieval_projection_v3(
                 ir, annotation, source_document_id="d", parse_run_id="p", projection_id="v",
-                embedding_identity={"model": "fixture", "revision": "1", "dimension": 8})
+                embedding_identity={"model": "fixture", "revision": "1", "dimension": 8},
+                cleanup_policy="legacy")
         self.assertIn(QR, [chunk["evidence_text"] for chunk in legacy["chunks"]])
         legacy["chunk_policy"]["parser_self_description_policy"] = PARSER_SELF_DESCRIPTION_POLICY
         legacy["projection_identity_hash"] = projection_service.projection_v3_identity_hash(

@@ -1,7 +1,6 @@
 "use client";
 import React, { createContext, useContext, useEffect, useId, useMemo, useRef, useState } from "react";
 import type { Components } from "react-markdown";
-import { plainLatex } from "@/lib/plain-latex";
 import { MarkdownRenderer } from "./MarkdownRenderer";
 import { useCanViewTechnicalDetails } from "@/lib/technical-details-access";
 import { AdminTechnicalDetails } from "@/components/shared/AdminTechnicalDetails";
@@ -195,7 +194,7 @@ export function SourceQaSources({ value, sessionId, body, presentation, onPrefil
     <div aria-live="polite" className="mt-2">
       {loaded?.state === "loading" ? "正在读取原文…" : loaded?.state === "error"
         ? <><p>{loaded.message}</p><button type="button" className="mt-2 underline" onClick={() => void open(active)}>重试加载来源</button></>
-        : <p className="whitespace-pre-wrap break-words">{plainLatex(source?.text ?? "")}</p>}
+        : <p className="whitespace-pre-wrap break-words">{source?.text ?? ""}</p>}
     </div>
   </section>;
 

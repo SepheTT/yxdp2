@@ -63,14 +63,15 @@ async function main() {
   const repeated = Object.fromEntries(Array.from({ length: 4 }, (_, index) => [
     `S${index + 1}`, { title: longTitle, page: index + 1 },
   ]));
-  globalThis.fetch = async () => Response.json({ ...repeated.S4, text: "第 4 页的合成原文" });
+  const exactSource = String.raw`第 4 页的合成原文 $\unknown{10^{2}}$ 与 1\mathrm{2}3`
+  globalThis.fetch = async () => Response.json({ ...repeated.S4, text: exactSource });
   render(<SourceQaSources sessionId="s" value={{version:"source-qa/v2", turn_id:"repeated", sources:repeated}}
     body="第一句[S1]。第二句[S2]。第三句[S3]。第四句[S4]。" />);
   const compact = screen.getAllByRole("button", { name: /… · 第 [1-4] 页/ });
   assert.equal(compact.length, 4);
   assert.doesNotMatch(compact.map(button => button.textContent).join(" "), /\.pdf|生产厂家/);
   fireEvent.click(compact[3]);
-  assert.ok(await screen.findByText("第 4 页的合成原文"));
+  assert.ok(await screen.findByText(exactSource));
   assert.ok(screen.getByRole("region", {name:`原文 · ${longTitle} · 第 4 页`}));
   cleanup();
   const labelTitle = "沙库巴曲缬沙坦钠片";

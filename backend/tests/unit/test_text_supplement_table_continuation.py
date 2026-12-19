@@ -40,7 +40,7 @@ def operations(sample):
             for op in json.loads(repair["repair_payload_json"])["operations"]]
 
 
-def rebuild(doc_id, sample, ir):
+def rebuild(doc_id, sample, ir, *, cleanup_policy="current"):
     """Same derived-field -> fresh v16 annotation -> v3 projection as ingest."""
     ir = rebuild_document_ir_derived_fields(copy.deepcopy(ir))
     annotation = build_document_structure_annotation(
@@ -54,6 +54,7 @@ def rebuild(doc_id, sample, ir):
         doc_title=metadata["doc_title"], doc_version=metadata["doc_version"],
         file_id=metadata["file_id"], figure_text_policy=FIGURE_TEXT_POLICY,
         table_page_safety=sample["before"]["bundle"]["table_page_safety"],
+        cleanup_policy=cleanup_policy,
     )
     validate_document_retrieval_projection_v3(
         projection, document_ir=ir, structure_annotation=annotation)
@@ -109,14 +110,38 @@ class RealSupplementTableContinuationTests(unittest.TestCase):
                 rebuild(doc_id, sample, base), rebuild(doc_id, sample, supplemented))
 
     def test_main_ordinary_rebuild_preserves_all_exported_table_windows(self):
+        # The frozen export predates formula search derivation. Its evidence
+        # and all windows stay exact, and only these three search texts change.
+        formula_changes = {
+            ("dsu_e2a467a3e833ea2e13163144f6f86efd", 1): ((r"V_{2}", "V₂"),),
+            ("dsu_65c16d9a9e083f07b510e9b4247c994b", 1): ((r"\geqslant", "≥"), (r"\%", "%")),
+            ("dsu_7454dc5f8136867b41c8eccd05bcd534", 1): (
+                (r"\mathrm{mg}", "mg"), (r"\mathrm{VKA}", "VKA"),
+                (r"\mathrm{mg / kg}", "mg / kg"), (r"\mathrm{IND}", "IND"),
+            ),
+        }
+        observed_changes = set()
         for doc_id, sample in self.samples.items():
             with self.subTest(document=doc_id):
                 ordinary = self.replays[doc_id][0][2]
                 expected = {chunk_key(c): (c["evidence_text"], c["search_text"])
                             for c in sample["before"]["chunks"] if ref(c).get("table_id")}
+                legacy = rebuild(doc_id, sample, sample["before"]["bundle"]["document_ir"],
+                                 cleanup_policy="legacy")[2]
+                self.assertEqual({chunk_key(c): (c["evidence_text"], c["search_text"])
+                                  for c in legacy["chunks"] if ref(c).get("table_id")}, expected)
+                for key in expected.keys() & formula_changes.keys():
+                    evidence, search = expected[key]
+                    original_search = search
+                    for raw, derived in formula_changes[key]:
+                        search = search.replace(raw, derived)
+                    self.assertNotEqual(search, original_search)
+                    expected[key] = (evidence, search)
+                    observed_changes.add(key)
                 actual = {chunk_key(c): (c["evidence_text"], c["search_text"])
                           for c in ordinary["chunks"] if ref(c).get("table_id")}
                 self.assertEqual(actual, expected)
+        self.assertEqual(observed_changes, formula_changes.keys())
 
     def test_repair_preserves_exported_continuation_evidence_and_search_bytes(self):
         for doc_id, sample in self.samples.items():

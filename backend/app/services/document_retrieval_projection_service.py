@@ -36,6 +36,10 @@ from app.services.document_parser_self_description import (
     PARSER_SELF_DESCRIPTION_REASON,
     parser_self_description_block_ids,
 )
+from app.services.document_non_body_policy import NON_BODY_POLICY, non_body_hits
+from app.services.document_search_text import (
+    SEARCH_TEXT_POLICY, FormulaEdit, apply_formula_edits, formula_edits, has_open_formula,
+)
 from app.services.document_structure_contract import (
     graph_qa_eligible, FIGURE_CAPTION_POLICY, FIGURE_TEXT_POLICY, FIGURE_TEXT_KIND, figure_text_binding,
     figure_text_from_ref, page_order_at,
@@ -1394,10 +1398,16 @@ def projection_v3_identity_hash(
                                         "table_continuation_policy": continuation_policy})
     self_description_policy = chunk_policy.get("parser_self_description_policy")
     if self_description_policy is not None:
-        if self_description_policy != PARSER_SELF_DESCRIPTION_POLICY:
+        if self_description_policy not in {PARSER_SELF_DESCRIPTION_POLICY, NON_BODY_POLICY}:
             raise ProjectionV3Error("parser_self_description_policy_unsupported")
         base_identity = canonical_hash({"base_projection_identity_hash": base_identity,
                                         "parser_self_description_policy": self_description_policy})
+    search_policy = chunk_policy.get("search_text_policy")
+    if search_policy is not None:
+        if search_policy != SEARCH_TEXT_POLICY:
+            raise ProjectionV3Error("search_text_policy_unsupported")
+        base_identity = canonical_hash({"base_projection_identity_hash": base_identity,
+                                        "search_text_policy": search_policy})
     pages = chunk_policy.get(EXCLUDED_PAGES, [])
     if (not isinstance(pages, list) or any(type(p) is not int or p < 1 for p in pages)
             or pages != sorted(set(pages))):
@@ -1524,6 +1534,7 @@ def build_kb_retrieval_projection_v3(
     embedding_identity: dict[str, Any],
     table_page_safety: dict[str, Any] | None,
     ocr_excluded_pages: list[int] | None,
+    previous_chunk_policy: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     """Apply the current canonical KB projection rules without persisting anything."""
     return build_document_retrieval_projection_v3(
@@ -1542,6 +1553,7 @@ def build_kb_retrieval_projection_v3(
         table_page_safety=table_page_safety,
         figure_text_policy=FIGURE_TEXT_POLICY,
         ocr_excluded_pages=ocr_excluded_pages,
+        previous_chunk_policy=previous_chunk_policy,
     )
 
 
@@ -1565,6 +1577,9 @@ def build_document_retrieval_projection_v3(
     table_page_safety: dict[str, Any] | None = None,
     figure_text_policy: str | None = None,
     ocr_excluded_pages: list[int] | None = None,
+    cleanup_policy: str = "current",
+    replay_chunk_policy: dict[str, Any] | None = None,
+    previous_chunk_policy: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     """Build Projection v3 without writing local/PG/Qdrant state."""
     from app.services.document_structure_annotation_service import (
@@ -1596,9 +1611,27 @@ def build_document_retrieval_projection_v3(
     if str(structure_annotation.get("parse_run_id") or "") != run_key:
         raise ProjectionV3Error("annotation_parse_run_scope_mismatch")
 
-    # Decided on the unfiltered IR, exactly like the request-side identity.
-    self_description_ids = projection_parser_self_description_ids(document_ir)
-    self_description_policy = parser_self_description_chunk_policy(document_ir) if self_description_ids else {}
+    # Historical replay uses its recorded policy. For a new projection,
+    # preserve v1 only when the preceding same-source projection already used
+    # v1 and the new rule makes no membership difference.
+    legacy_ids = projection_parser_self_description_ids(document_ir)
+    hits = non_body_hits(document_ir, skip_roles=EXCLUDED_BLOCK_ROLES, skip_kinds=VISUAL_BLOCK_KINDS)
+    if replay_chunk_policy is not None:
+        exclusion_version = replay_chunk_policy.get("parser_self_description_policy")
+    elif cleanup_policy == "current":
+        previous = (previous_chunk_policy or {}).get("parser_self_description_policy")
+        if previous == PARSER_SELF_DESCRIPTION_POLICY and set(hits) == legacy_ids:
+            exclusion_version = previous
+        elif previous_chunk_policy is not None and previous is None and not hits:
+            exclusion_version = None
+        else:
+            exclusion_version = NON_BODY_POLICY if hits or legacy_ids else None
+    else:
+        exclusion_version = PARSER_SELF_DESCRIPTION_POLICY if legacy_ids else None
+    self_description_ids = (set(hits) if exclusion_version == NON_BODY_POLICY
+                            else legacy_ids if exclusion_version == PARSER_SELF_DESCRIPTION_POLICY else set())
+    self_description_policy = ({"parser_self_description_policy": exclusion_version}
+                               if exclusion_version else {})
     ocr_pages = ocr_excluded_pages or []
     document_ir = filter_ir_for_ocr_quality(document_ir, ocr_pages)
     safety_hash = ""
@@ -1634,14 +1667,6 @@ def build_document_retrieval_projection_v3(
     if figure_text_policy:
         chunk_policy["figure_text_policy"] = figure_text_policy
         chunk_policy["figure_caption_policy"] = FIGURE_CAPTION_POLICY
-    identity_hash = projection_v3_identity_hash(
-        document_ir_hash=ir_hash,
-        annotation_hash=str(structure_annotation["annotation_hash"]),
-        chunk_policy=chunk_policy,
-        lexical_analyzer_version=LEXICAL_ANALYZER_VERSION,
-        embedding_identity=embedding,
-        table_page_safety_hash=safety_hash,
-    )
     title = _compact(doc_title) or _compact(document_ir.get("source_title")) or "未命名文档"
     annotations = {
         (str(item.get("unit_kind") or ""), str(item.get("unit_id") or "")): item
@@ -1870,6 +1895,8 @@ def build_document_retrieval_projection_v3(
             continue
         if original["block_id"] in self_description_ids:
             coverage[("block", block_id)]["reason"] = PARSER_SELF_DESCRIPTION_REASON
+            if exclusion_version == NON_BODY_POLICY:
+                coverage[("block", block_id)].update(hits[original["block_id"]])
             excluded.append(dict(coverage[("block", block_id)]))
             continue
         if (
@@ -2297,6 +2324,39 @@ def build_document_retrieval_projection_v3(
     if len(ordered) != len({chunk["chunk_id"] for chunk in ordered}):
         raise ProjectionV3Error("projection_duplicate_chunk_ids")
 
+    derive_search = (replay_chunk_policy.get("search_text_policy") == SEARCH_TEXT_POLICY
+                     if replay_chunk_policy is not None else cleanup_policy == "current")
+    if derive_search:
+        derived = _derive_projection_search_texts(document_ir, ordered)
+        for chunk, search in zip(ordered, derived):
+            if search != chunk["search_text"]:
+                chunk_policy["search_text_policy"] = SEARCH_TEXT_POLICY
+                chunk["search_text"] = search
+                chunk["search_text_hash"] = chunk_text_hash(search)
+                chunk["lexical_text"] = analyze_search_text(search)
+    # Equal v1/v2 membership may retain the old head only while the entire
+    # derived output is unchanged. A new formula projection records v2 and
+    # its audit ledger, even when its exclusion membership was already right.
+    if (replay_chunk_policy is None and cleanup_policy == "current"
+            and (exclusion_version == PARSER_SELF_DESCRIPTION_POLICY
+                 or (exclusion_version is None and legacy_ids))
+            and chunk_policy.get("search_text_policy")):
+        chunk_policy["parser_self_description_policy"] = NON_BODY_POLICY
+        original_ids = {b["block_id"]: (b.get("label_heading_span") or {}).get("block_id", b["block_id"])
+                        for b in blocks}
+        for item in excluded:
+            if item.get("reason") == PARSER_SELF_DESCRIPTION_REASON:
+                item.update(hits[original_ids[item["unit_id"]]])
+                coverage[(item["unit_kind"], item["unit_id"])].update(item)
+    identity_hash = projection_v3_identity_hash(
+        document_ir_hash=ir_hash,
+        annotation_hash=str(structure_annotation["annotation_hash"]),
+        chunk_policy=chunk_policy,
+        lexical_analyzer_version=LEXICAL_ANALYZER_VERSION,
+        embedding_identity=embedding,
+        table_page_safety_hash=safety_hash,
+    )
+
     parents: list[dict[str, Any]] = []
     active_group: str | None = None
     active_parent: dict[str, Any] | None = None
@@ -2393,6 +2453,7 @@ def rebuild_v3_evidence_text(
     chunk: dict[str, Any],
     *,
     continuation_views: dict[str, dict[str, Any]] | None = None,
+    full_source: bool = False,
 ) -> str:
     """Rebuild from exact IR and range, with optional views scoped to that IR's validation."""
     ref = chunk.get("source_ref") if isinstance(chunk.get("source_ref"), dict) else {}
@@ -2494,6 +2555,8 @@ def rebuild_v3_evidence_text(
             serialized = render_table_row(table, row, cells)
         else:
             raise ProjectionV3Error("evidence_source_kind_unsupported")
+    if full_source:
+        return serialized
     start = ref.get("char_start")
     end = ref.get("char_end")
     if (
@@ -2507,6 +2570,175 @@ def rebuild_v3_evidence_text(
     ):
         raise ProjectionV3Error("evidence_char_range_invalid")
     return serialized[start:end]
+
+
+def _source_occurrences(rendered: str, sources: dict[str, str]) -> list[tuple[str, int, int]]:
+    """Map complete source constituents in the deterministic table rendering.
+
+    Delimiters are the ones used by render_table_row and linearize_table_row.
+    A shorter cell that happens to occur inside another constituent is never
+    treated as a second source. Ambiguous overlapping mappings are discarded.
+    """
+    found = []
+    for key, raw in sources.items():
+        value = _compact(raw)
+        if not value:
+            continue
+        offset = 0
+        while True:
+            start = rendered.find(value, offset)
+            if start < 0:
+                break
+            end = start + len(value)
+            offset = start + 1
+            before = rendered[:start]
+            after = rendered[end:]
+            if (not before or before.endswith(("：", ": ", "；", " > ", "“", "\n"))) and (
+                    not after or after.startswith(("；", ": ", " > ", "”", "\n"))):
+                found.append((key, start, end))
+    # A compacted source still occupies its interval, but cannot be changed.
+    return [(key, start, end) for key, start, end in found
+            if sources[key] == rendered[start:end]
+            and not any(other != key and a < end and start < b
+                        for other, a, b in found)]
+
+
+def _derive_projection_search_texts(document_ir: dict[str, Any], chunks: list[dict]) -> list[str]:
+    """Derive from full original constituents and ALL emitted window ranges.
+
+    The caller may use this on staged chunks or persisted chunks. Nothing is
+    written to the IR, source refs, offsets, or exact evidence.
+    """
+    from collections import defaultdict
+
+    blocks = {b["block_id"]: b for b in document_ir.get("blocks") or []}
+    sources: dict[str, str] = {}
+    ranges: dict[str, list[tuple[int, int]]] = defaultdict(list)
+    blocked = set()
+    families = defaultdict(list)
+    for key, block in blocks.items():
+        raw = str(block.get("text") or "")
+        sources[key] = raw
+        if block.get("source_item_id"):
+            families[block["source_item_id"]].append(key)
+    for keys in families.values():
+        if len(keys) > 1:
+            blocked.update(keys)
+    # Source fragments can be separate parser items. A visibly open expression
+    # invalidates both sides of that boundary, even if the next item is simple.
+    ordered_blocks = sorted(blocks.values(), key=lambda b: (
+        b.get("page_no") or 0, b.get("page_order_index") or 0))
+    for index, block in enumerate(ordered_blocks):
+        if has_open_formula(sources[block["block_id"]]):
+            blocked.add(block["block_id"])
+            if index + 1 < len(ordered_blocks):
+                blocked.add(ordered_blocks[index + 1]["block_id"])
+
+    view = resolve_table_continuations(document_ir) if document_ir.get("tables") else document_ir
+    cells = {c["cell_id"]: c for c in view.get("table_cells") or []}
+    tables = {t["table_id"]: t for t in view.get("tables") or []}
+    bad_tables = {c["table_id"] for c in cells.values()
+                  if has_open_formula(str(c.get("text") or ""))}
+    table_sources = {}
+    for cell in cells.values():
+        raw = str(cell.get("text") or "")
+        # The same exact constituent inherited as a header must share decisions.
+        # Equal strings are conservatively grouped within the document.
+        key = "table:" + raw
+        sources[key] = raw
+        if cell.get("table_id") in bad_tables:
+            blocked.add(key)
+        for header in cell.get("header_path_json") or []:
+            header_raw = str(header.get("text") or "") if isinstance(header, dict) else str(header or "")
+            sources["table:" + header_raw] = header_raw
+    for table_id, table in tables.items():
+        original_table = next(t for t in document_ir.get("tables") or [] if t["table_id"] == table_id)
+        values = [str(v or "") for v in (original_table.get("caption") or []) + (original_table.get("footnote") or [])]
+        table_sources[table_id] = {"table:" + value: value for value in values}
+        sources.update(table_sources[table_id])
+        if table_id in bad_tables:
+            blocked.update(table_sources[table_id])
+
+    # Source paths are raw. Only an exact, unique, actually returned heading
+    # can be normalized in other units' context.
+    headings = defaultdict(list)
+    for key, block in blocks.items():
+        if block.get("role_hint") == "heading" or block.get("block_kind") == "section_heading":
+            headings[sources[key]].append(key)
+
+    mappings = []
+    full_table_sources = {}
+    continuation_views = {TABLE_CONTINUATION_POLICY: view}
+    for chunk in chunks:
+        ref = chunk.get("source_ref") or {}
+        kind = ref.get("unit_kind")
+        context = str(chunk.get("search_context") or "")
+        start, end = chunk["char_start"], chunk["char_end"]
+        source_occurrences = []
+        context_sources = {}
+        if kind == "block":
+            key = ref.get("block_id")
+            if key in sources:
+                source_occurrences = [(key, 0, len(sources[key]))]
+        elif kind in {"table_caption", "table_footnote", "table_row"}:
+            table_id = ref.get("table_id")
+            unit_id = chunk["source_unit_id"]
+            if unit_id not in full_table_sources:
+                full = rebuild_v3_evidence_text(document_ir, chunk, full_source=True,
+                                                 continuation_views=continuation_views)
+                values = dict(table_sources.get(table_id, {}))
+                if kind == "table_row":
+                    for cell_id in ref.get("cell_ids") or []:
+                        cell = cells.get(cell_id) or {}
+                        value = str(cell.get("text") or "")
+                        values["table:" + value] = value
+                        for header in cell.get("header_path_json") or []:
+                            value = str(header.get("text") or "") if isinstance(header, dict) else str(header or "")
+                            values["table:" + value] = value
+                if table_id in bad_tables:
+                    blocked.update(values)
+                full_table_sources[unit_id] = (_source_occurrences(full, values), values)
+            source_occurrences, values = full_table_sources[unit_id]
+            context_sources.update(values)
+        for key, a, b in source_occurrences:
+            if a < end and start < b:
+                ranges[key].append((max(start, a) - a, min(end, b) - a))
+        for title in chunk.get("section_path_json") or []:
+            keys = headings.get(str(title), [])
+            if len(keys) == 1:
+                context_sources[keys[0]] = sources[keys[0]]
+        context_occurrences = _source_occurrences(context, context_sources)
+        mappings.append((source_occurrences, context_occurrences))
+
+    edits = {key: formula_edits(sources[key], windows) for key, windows in ranges.items()
+             if key not in blocked and key in sources}
+
+    def mapped_edits(occurrences, start, end):
+        return sorted((FormulaEdit(a + edit.start - start, a + edit.end - start, edit.replacement)
+                       for key, a, b in occurrences for edit in edits.get(key, [])
+                       if start <= a + edit.start < a + edit.end <= min(end, b)),
+                      key=lambda edit: edit.start)
+
+    results = []
+    for chunk, (evidence_occurrences, context_occurrences) in zip(chunks, mappings):
+        evidence = str(chunk.get("evidence_text") or "")
+        context = str(chunk.get("search_context") or "")
+        derived_evidence = apply_formula_edits(evidence, mapped_edits(
+            evidence_occurrences, chunk["char_start"], chunk["char_end"]))
+        derived_context = apply_formula_edits(context, mapped_edits(context_occurrences, 0, len(context)))
+        results.append(_combine_search_text(derived_context, derived_evidence))
+    return results
+
+
+def projection_display_text(chunk: dict[str, Any]) -> str:
+    """The exact projected window's readable representation, without context.
+
+    The raw evidence remains the citation and copy authority. This function
+    never attempts to convert an arbitrary excerpt in isolation.
+    """
+    context = str(chunk.get("search_context") or "")
+    search = str(chunk.get("search_text") or "")
+    return search.split("\n", context.count("\n") + 1)[-1] if context else search
 
 
 def validate_document_retrieval_projection_v3(
@@ -2541,14 +2773,24 @@ def validate_document_retrieval_projection_v3(
         raise ProjectionV3Error("projection_identity_mismatch")
     if str(projection["projection_hash"]) != canonical_hash(_projection_v3_hash_payload(projection)):
         raise ProjectionV3Error("projection_hash_mismatch")
+    original_ir = document_ir
     pages = (projection.get("chunk_policy") or {}).get(EXCLUDED_PAGES, [])
     if pages != (projection.get("stats") or {}).get(EXCLUDED_PAGES, []):
         raise ProjectionV3Error("projection_ocr_pages_mismatch")
     if document_ir is not None:
         if EXCLUDED_PAGES in document_ir and document_ir[EXCLUDED_PAGES] != pages:
             raise ProjectionV3Error("projection_ocr_pages_mismatch")
-        if (projection.get("chunk_policy") or {}).get("parser_self_description_policy"):
-            hidden = projection_parser_self_description_ids(document_ir)
+        exclusion_version = (projection.get("chunk_policy") or {}).get("parser_self_description_policy")
+        if exclusion_version:
+            hits = (non_body_hits(document_ir, skip_roles=EXCLUDED_BLOCK_ROLES, skip_kinds=VISUAL_BLOCK_KINDS)
+                    if exclusion_version == NON_BODY_POLICY else {})
+            hidden = set(hits) if exclusion_version == NON_BODY_POLICY else projection_parser_self_description_ids(document_ir)
+            if exclusion_version == NON_BODY_POLICY:
+                for item in projection.get("excluded_units") or []:
+                    if item.get("rule_version") == NON_BODY_POLICY or item.get("reason") == PARSER_SELF_DESCRIPTION_REASON:
+                        expected = hits.get(item.get("block_id"))
+                        if not expected or any(item.get(k) != v for k, v in expected.items()):
+                            raise ProjectionV3Error("projection_non_body_audit_mismatch")
             if any(str((chunk.get("source_ref") or {}).get("block_id") or "") in hidden
                    for chunk in projection.get("chunks") or []):
                 raise ProjectionV3Error("projection_parser_self_description_returned")
@@ -2625,7 +2867,12 @@ def validate_document_retrieval_projection_v3(
     if any(stats.get(key) != value for key, value in expected_stats.items()):
         raise ProjectionV3Error("projection_stats_mismatch")
     continuation_views: dict[str, dict[str, Any]] = {}
-    for chunk in chunks:
+    search_policy = (projection.get("chunk_policy") or {}).get("search_text_policy")
+    search_ir = (filter_document_ir_for_table_page_safety(document_ir, safety_receipt)
+                 if document_ir is not None and safety_receipt is not None else document_ir)
+    expected_searches = (_derive_projection_search_texts(search_ir, chunks)
+                         if search_policy and search_ir is not None else None)
+    for chunk_index, chunk in enumerate(chunks):
         if chunk.get("page_no") in pages:
             raise ProjectionV3Error("projection_excluded_page_membership")
         ref = chunk.get("source_ref") or {}
@@ -2653,7 +2900,8 @@ def validate_document_retrieval_projection_v3(
             raise ProjectionV3Error("projection_evidence_hash_mismatch")
         if chunk_text_hash(search) != str(chunk.get("search_text_hash") or ""):
             raise ProjectionV3Error("projection_search_hash_mismatch")
-        if search != _combine_search_text(context, evidence):
+        if ((not search_policy and search != _combine_search_text(context, evidence))
+                or (expected_searches is not None and search != expected_searches[chunk_index])):
             raise ProjectionV3Error("projection_search_text_mismatch")
         if analyze_search_text(search) != str(chunk.get("lexical_text") or ""):
             raise ProjectionV3Error("projection_lexical_text_mismatch")
@@ -2785,6 +3033,23 @@ def validate_document_retrieval_projection_v3(
             raise ProjectionV3Error("projection_annotation_id_mismatch")
         if str(structure_annotation.get("annotation_hash") or "") != str(projection["annotation_hash"]):
             raise ProjectionV3Error("projection_annotation_hash_mismatch")
+        policy = projection["chunk_policy"]
+        if original_ir is not None and (search_policy or policy.get("parser_self_description_policy") == NON_BODY_POLICY):
+            first = chunks[0] if chunks else {}
+            replay = build_document_retrieval_projection_v3(
+                original_ir, structure_annotation,
+                source_document_id=projection["source_document_id"], parse_run_id=projection["parse_run_id"],
+                projection_id=projection["projection_id"], embedding_identity=projection["embedding_identity"],
+                file_id=first.get("file_id") or "", visibility_scope=first.get("visibility_scope") or "user",
+                owner_user_id=first.get("owner_user_id"), folder_id=first.get("folder_id"),
+                doc_title=first.get("doc_title") or "", doc_version=first.get("doc_version") or "uploaded",
+                child_max_tokens=policy["child_max_tokens"], token_overlap=policy["token_overlap"],
+                parent_max_tokens=policy["parent_max_tokens"], table_page_safety=safety_receipt,
+                figure_text_policy=policy.get("figure_text_policy"), ocr_excluded_pages=pages,
+                replay_chunk_policy=policy,
+            )
+            if replay["projection_hash"] != projection["projection_hash"]:
+                raise ProjectionV3Error("projection_cleanup_replay_mismatch")
     return projection
 
 
