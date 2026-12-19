@@ -2,6 +2,9 @@
 import React, { createContext, useContext, useEffect, useId, useMemo, useRef, useState } from "react";
 import type { Components } from "react-markdown";
 import { plainLatex } from "@/lib/plain-latex";
+import { CitationReviewNotice } from "@/components/knowledge-sources/CitationReviewNotice";
+import { CitationPdfPreview } from "@/components/knowledge-sources/CitationPdfPreview";
+import { sourceQaCitationOwner, type KnowledgeSourceOwner } from "@/lib/knowledge-source-preview";
 import { MarkdownRenderer } from "./MarkdownRenderer";
 import { useCanViewTechnicalDetails } from "@/lib/technical-details-access";
 import { AdminTechnicalDetails } from "@/components/shared/AdminTechnicalDetails";
@@ -92,6 +95,7 @@ function sourceAnswerCitations(sources: Record<string, SourceQaSource>) {
 
 const SourceCitationContext = createContext<{
   activeAnchor?: string;
+  owner: KnowledgeSourceOwner;
   panelId: string;
   sources: Record<string, SourceQaSource>;
   citationLabels: Map<string, string>;
@@ -106,18 +110,19 @@ function SourceAfter({block}: {block: unknown}) {
 
 const sourceQaMarkdownComponents: Components = {
     button: function CitationButton({node}) {
-      const { activeAnchor, panelId, sources, citationLabels, open, close } = useContext(SourceCitationContext)!;
+      const { activeAnchor, panelId, sources, citationLabels, open, close, owner } = useContext(SourceCitationContext)!;
       const props = node?.properties ?? {};
       const id = String(props["data-qa-ref"] ?? "");
       const anchor = String(props["data-qa-anchor"] ?? "");
       const block = String(props["data-qa-owner"] ?? "");
       const expanded = activeAnchor === anchor;
-      return <button type="button" className="mx-0.5 rounded border border-primary/20 bg-surface-raised px-1.5 text-xs text-primary"
+      return <><button type="button" className="mx-0.5 rounded border border-primary/20 bg-surface-raised px-1.5 text-xs text-primary"
         aria-expanded={expanded} aria-controls={expanded ? panelId : undefined}
         title={sourceQaLabel(sources[id])}
         onClick={event => expanded ? close() : void open({id, anchor, block, trigger: event.currentTarget})}>
         {citationLabels.get(id) ?? sourceQaLabel(sources[id])}
-      </button>;
+      </button>{sources[id]?.source_type !== "label_package" &&
+        <CitationReviewNotice owner={owner} sourceRef={id} page={sources[id]?.page}/>}</>;
     },
     p: ({node, children}) => <><p>{children}</p><SourceAfter block={node?.properties?.["data-qa-block"]}/></>,
     li: ({node, children, className}) => <li className={className}>{children}<SourceAfter block={node?.properties?.["data-qa-block"]}/></li>,
@@ -179,6 +184,7 @@ export function SourceQaSources({ value, sessionId, body, presentation, onPrefil
     }
   }
 
+  const owner = sourceQaCitationOwner(sessionId, value.turn_id);
   const source = active ? {...sources[active.id], ...(loaded?.state === "ready" ? loaded.value : {})} : undefined;
   const legacyRecognitionNotice = sourceQaLegacyRecognitionNotice(source);
   const card = active && <section id={panelId} ref={panel} tabIndex={-1} aria-label={`原文 · ${sourceQaLabel(source)}`}
@@ -197,6 +203,9 @@ export function SourceQaSources({ value, sessionId, body, presentation, onPrefil
         ? <><p>{loaded.message}</p><button type="button" className="mt-2 underline" onClick={() => void open(active)}>重试加载来源</button></>
         : <p className="whitespace-pre-wrap break-words">{plainLatex(source?.text ?? "")}</p>}
     </div>
+    {loaded?.state === "ready" && source?.page && source.source_type !== "label_package" &&
+      <CitationPdfPreview key={active.id} owner={owner} sourceRef={active.id} initialPage={source.page}
+        title={source.title || "资料"}/>}
   </section>;
 
   const after = (block: unknown) => active && block === active.block ? card : null;
@@ -208,7 +217,7 @@ export function SourceQaSources({ value, sessionId, body, presentation, onPrefil
       <span>{[getRunResultStatus({status: value.status})?.label, sourceQaFailureReason(value)].filter(Boolean).join(" · ")}</span>
       {value.status === "failed" && onRetry && <Button variant="outline" size="sm" onClick={onRetry}>{retryLabel}</Button>}
     </div> : <>
-      <SourceCitationContext.Provider value={{activeAnchor: active?.anchor, panelId, sources, citationLabels, open, close, after}}>
+      <SourceCitationContext.Provider value={{activeAnchor: active?.anchor, panelId, sources, citationLabels, open, close, after, owner}}>
         <MarkdownRenderer content={answer.body} className="prose prose-sm max-w-none break-words dark:prose-invert [&_pre]:overflow-x-auto"
           remarkPlugins={[sourceAnswerCitations(sources)]} components={sourceQaMarkdownComponents} />
       </SourceCitationContext.Provider>

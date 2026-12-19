@@ -21,9 +21,8 @@ function mock(path:string, exports:object) {const id=require.resolve(path); requ
 let role: 'member' | 'admin' = 'member';
 mock('@/lib/auth-context', {...require('@/lib/auth-context'), useOptionalAuth: () => ({user: {role}, loading: false})});
 // Keep the real PDF preview dialog and its page controls. Only replace PDF drawing.
-mock('next/dynamic',{__esModule:true,default:()=>function PdfDrawing({pageNumber,onDocumentLoadSuccess}:any) {
-  React.useEffect(()=>{onDocumentLoadSuccess?.(9);},[]);
-  return <div data-testid="pdf-drawing">PDF page {pageNumber}</div>;
+mock('next/dynamic',{__esModule:true,default:()=>function PdfDrawing({initialPage}:any) {
+  return <div data-testid="pdf-drawing">PDF page {initialPage}</div>;
 }});
 const sections=['用法用量','注意事项','禁忌','药物相互作用'];
 const reads:unknown[][]=[];
@@ -40,8 +39,9 @@ mock('@/lib/api',{...api,
     if (!allowed) throw new api.ApiRequestError(404,'source unavailable');
     return {preview_supported:'pdf',original_name:'合成指南.pdf'};
   },
-  getGeneralRunKnowledgeSourceDownloadUrl:()=>'/synthetic.pdf', getSkillRunKnowledgeSourceDownloadUrl:()=>'/synthetic.pdf', userHeaders:()=>({}),
+  getGeneralRunKnowledgeSourceDownloadUrl:(_run:string,ref:string)=>'/synthetic/general/'+ref+'/download', getSkillRunKnowledgeSourceDownloadUrl:(_run:string,ref:string)=>'/synthetic/skill/'+ref+'/download', userHeaders:()=>({}),
 });
+globalThis.fetch = async input => String(input).split('?')[0].endsWith('/citation-location') ? Response.json({suggest_review:true,citation_location:null}) : new Response(new Blob(['synthetic PDF']));
 const {render,cleanup,fireEvent,screen}=require('@testing-library/react') as typeof import('@testing-library/react');
 const {RunResultRenderer}=require('./RunResultRenderer');
 const {previewRunResultDetail}=require('./runResultDetail') as typeof import('./runResultDetail');
@@ -53,7 +53,7 @@ const pdfs:KnowledgeGroundingSource[]=[2,7].map((page,i)=>({source_ref:`src${i+5
 function show(sources:KnowledgeGroundingSource[]) {return render(<RunResultRenderer detail={{run_id:'r',runner_scope:'general',
   status:'success',events:[],analysis_result:{output:'已核对正文'},knowledge_grounding:{status:'used',scope:'skill_kb',sources}} as SkillRunDetail}/>);}
 async function openDocument(index:number) {fireEvent.click(screen.getAllByTestId('answer-source-chip')[index]);
-  fireEvent.click(await screen.findByTestId('answer-source-open'));}
+  fireEvent.click((await screen.findAllByTestId('answer-source-open'))[0]);}
 afterEach(()=>{cleanup();reads.length=0;downloads.length=0;role='member';allowed=true;});
 
 test('single report places the ledger judgment and warning beside the conflicting sentence', () => {
@@ -96,13 +96,12 @@ test('a mixed label and PDF result keeps the real PDF dialog and access to anoth
   const detail = await screen.findByTestId('answer-source-detail');
   assert.match(detail.textContent || '', /第 2 页/);
   assert.match(detail.textContent || '', /第 7 页/);
-  fireEvent.click(await screen.findByTestId('answer-source-open'));
+  fireEvent.click(screen.getByRole('button',{name:'查看第 7 页原文'}));
   await screen.findByTestId('knowledge-source-preview-dialog');
-  // Opens on the first adopted page; paging to any other page is left to the PDF reader itself (one pager, not two).
-  await screen.findByText('PDF page 2');
+  await screen.findByText('PDF page 7');
   assert.equal(screen.queryByRole('textbox',{name:'跳转页码'}), null);
   assert.equal(screen.queryByRole('button',{name:'上一页'}), null);
-  assert.deepEqual(reads,[['pdf-meta','r','src5-token']]);
+  assert.deepEqual(reads,[['pdf-meta','r','src6-token']]);
 });
 
 test('formal and saved preview show the same Markdown, reader reason and authorized source', async()=>{

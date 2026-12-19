@@ -39,14 +39,18 @@ require.cache[apiId] = {id: apiId, filename: apiId, loaded: true, exports: {...a
   getLabelLibraryLabel: async (...args: unknown[]) => {reads.push(['label', ...args]); if (labelFailure) throw Error('403');
     return {label_id: 'test:1', package_version: labelVersion,
       sections: [{section:'用法用量', text:labelOriginal, items:[]}]};},
-  getSkillRunKnowledgeSourceDownloadUrl: () => 'http://localhost/kb-download',
+  getSkillRunKnowledgeSourceDownloadUrl: () => 'http://localhost/kb/download',
   userHeaders: () => ({'X-User-Id': 'synthetic'}),
 }} as never;
 globalThis.fetch = (async (url: string, init: RequestInit) => {
-  assert.equal(url, 'http://localhost/kb-download');
   assert.deepEqual(init.headers, {'X-User-Id': 'synthetic'});
-  return {ok: true, blob: async () => new Blob(['synthetic PDF'], {type: 'application/pdf'})};
+  if (url.split('?')[0] === 'http://localhost/kb/citation-location') return Response.json({suggest_review:true,citation_location:null});
+  assert.equal(url, 'http://localhost/kb/download');
+  return new Response(new Blob(['synthetic PDF'], {type:'application/pdf'}));
 }) as never;
+const dynamicId = require.resolve('next/dynamic');
+require.cache[dynamicId] = {id:dynamicId,filename:dynamicId,loaded:true,exports:{__esModule:true,
+  default:()=>function PdfReader({initialPage}: {initialPage:number}) {return <div>PDF page {initialPage}</div>;}}} as never;
 const {render, cleanup, screen, fireEvent, waitFor} = require('@testing-library/react');
 const {SourcePanel, sourceIdentity, sourceLabel} = require('./SourcePanel') as typeof import('./SourcePanel');
 
@@ -364,11 +368,10 @@ test('HIS unique wording is highlighted once and repeated wording retains the st
 
 test('KB opens the corresponding PDF page through the existing viewer without marking an unchecked location', async () => {
   panel({source_kind: 'receipt', document_id: 'doc', source_ref: 'kb-ref', document_name: '指南.pdf', page_no: 7, quote: '指南原文'});
-  fireEvent.click(screen.getByRole('button', {name: '打开对应页'}));
-  await waitFor(() => assert.match(document.querySelector('iframe')?.src || '', /#page=7&view=FitH$/));
+  await screen.findByText('PDF page 7');
   assert.deepEqual(reads, [['kb', 'run1', 'kb-ref']]);
   assert.equal(screen.getByText('指南原文').tagName, 'BLOCKQUOTE');
-  assert.ok(screen.getByText('已打开资料；这段摘录在原页上的位置还未核对。'));
+  assert.equal(screen.queryByRole('button', {name:'打开对应页'}), null);
 });
 
 test('supplements highlight verified originals; local rules and decision catalog excerpts stay readable', async () => {

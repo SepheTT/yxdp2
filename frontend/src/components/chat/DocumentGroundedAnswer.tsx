@@ -4,6 +4,10 @@ import {PublicationNotice, SegmentPublicationNotice, VerificationStatus} from ".
 import {publicationNoticeText} from "@/lib/publication-notice";
 import { AdminTechnicalDetails } from "@/components/shared/AdminTechnicalDetails";
 import { useCanViewTechnicalDetails } from "@/lib/technical-details-access";
+import { CitationReviewNotice } from "@/components/knowledge-sources/CitationReviewNotice";
+import { CitationPdfPreview } from "@/components/knowledge-sources/CitationPdfPreview";
+import { CitationOpen } from "@/components/knowledge-sources/CitationOpen";
+import { documentCitationOwner, controlledCitationOwner } from "@/lib/knowledge-source-preview";
 import { MarkdownRenderer } from "./MarkdownRenderer";
 import {RuntimeLimitNotice} from '../skill-run/RuntimeLimitNotice';
 import React, { useEffect, useMemo, useState } from "react";
@@ -166,6 +170,9 @@ function SourceCard({ sessionId, messageId, kind, source, allowFullSource = true
     } finally { setLoading(false); }
   }
 
+  const citationOwner = documentCitationOwner(sessionId, messageId);
+  const pdfCitation = !source.source_key.startsWith("visual_page_") && kind !== "approved" && Number(source.page_no) > 0;
+
   async function loadFullSource() {
     if (detail) {
       setDetail(null);
@@ -197,6 +204,7 @@ function SourceCard({ sessionId, messageId, kind, source, allowFullSource = true
           {kind === "approved" ? "已审核知识的原文证据" : "文献原文"}
         </span>
         <span className="text-muted-foreground">{sourcePage(source)}</span>
+        {pdfCitation && <CitationReviewNotice owner={citationOwner} sourceRef={source.source_key} page={Number(source.page_no)}/>}
         {locator ? <span className="text-muted-foreground">· {locator}</span> : null}
         {structuralLabel ? <span className="rounded-full border border-border bg-card px-2 py-0.5 text-foreground">{structuralLabel}</span> : null}
       </div>
@@ -241,6 +249,8 @@ function SourceCard({ sessionId, messageId, kind, source, allowFullSource = true
           <div className="max-h-72 overflow-y-auto whitespace-pre-wrap pr-2 text-[13px] leading-6 text-foreground">
             {detail.source_text}
           </div>
+          {pdfCitation && <CitationPdfPreview owner={citationOwner} sourceRef={source.source_key}
+            initialPage={Number(source.page_no)} title="资料原页"/>}
         </div>
       ) : null}
       {structure?.structure_raw ? (
@@ -540,8 +550,9 @@ export function reviewedComposableAnswerBody(envelope: DocumentAnswerEnvelope): 
   );
 }
 
-function GroupedEvidence({ group, sessionId, messageId, variant = "composable" }: { group: EvidenceDisplayGroup; sessionId: string; messageId: string; variant?: "composable" | "explanation" | "excerpt" }) {
+function GroupedEvidence({ group, sessionId, messageId, publicationHash, variant = "composable" }: { group: EvidenceDisplayGroup; sessionId: string; messageId: string; publicationHash: string; variant?: "composable" | "explanation" | "excerpt" }) {
   const { rows, document: owner } = group;
+  const citationOwner = controlledCitationOwner(sessionId, messageId, publicationHash);
   const displays = rows.map(({ excerpt }) => excerpt.structural_ref?.table_context_binding?.display);
   const labels = [...new Set(displays.flatMap((display) => display?.target_row.cells.map((cell) => cell.label) || []))];
   // Align only explicit, uniquely named fields. Missing fields stay missing;
@@ -559,6 +570,11 @@ function GroupedEvidence({ group, sessionId, messageId, variant = "composable" }
         <span className="font-medium text-foreground">{captions.join("；") || (group.table ? "原表相关内容" : group.label || "正文原文")}</span>
         <span className="ml-2 text-xs">{owner?.document_title || "未命名文档"} · {pages.length ? `第 ${pages.join("、")} 页 · ` : ""}{rows.length} {group.table ? "行" : "条引用"}</span>
       </summary>
+      <div className="mt-1 flex flex-wrap gap-2">
+        {rows.flatMap(({excerpt, sourceRefs}) => excerpt.page_no && excerpt.source_type !== "label_package"
+          ? sourceRefs.map(ref => <CitationOpen key={ref} owner={citationOwner} sourceRef={ref}
+            page={excerpt.page_no} title={owner?.document_title} excerpt={excerpt.text}>第 {excerpt.page_no} 页</CitationOpen>) : [])}
+      </div>
       {group.unresolved ? <p className="mt-2 text-xs text-muted-foreground">组织关系未确认；未补充章节或连续性关系。</p> : null}
       {group.table ? rows.map(({ recognition, sourceRefs }, i) => (
         <div key={sourceRefs.join(":")} className="mt-2 text-xs text-muted-foreground" data-testid="evidence-recognition">
@@ -663,7 +679,7 @@ export function ComposableEvidenceActions({
               <p className="mt-1 text-xs text-muted-foreground">{lookupScopeLabel(publication)}</p>
             ) : null}
             <div className="mt-2 space-y-3">
-              {groupEvidenceForDisplay(publication, envelope.evidenceDisplay, envelope.messageId).map((group) => <GroupedEvidence key={group.key} group={group} sessionId={sessionId} messageId={envelope.messageId} />)}
+              {groupEvidenceForDisplay(publication, envelope.evidenceDisplay, envelope.messageId).map((group) => <GroupedEvidence key={group.key} group={group} sessionId={sessionId} messageId={envelope.messageId} publicationHash={publication.publication_hash} />)}
             </div>
           </section>
         ))}
@@ -843,7 +859,7 @@ export function DocumentGroundedAnswerCard({
             <summary className="cursor-pointer text-sm font-medium text-primary">查看核验原文</summary>
             <div className="mt-3 space-y-4">
               {groupEvidenceForDisplay(controlledExplanation, envelope.evidenceDisplay, envelope.messageId).map((group) => (
-                <GroupedEvidence key={group.key} group={group} sessionId={sessionId} messageId={envelope.messageId} variant="explanation" />
+                <GroupedEvidence key={group.key} group={group} sessionId={sessionId} messageId={envelope.messageId} publicationHash={controlledExplanation.publication_hash} variant="explanation" />
               ))}
             </div>
           </details>
@@ -866,7 +882,7 @@ export function DocumentGroundedAnswerCard({
               <p className="mt-2 text-sm leading-7 text-muted-foreground">以下为完整核验原文，尚未进行资料解释或患者适用性判断。</p>
               <div className="mt-3 space-y-4">
                 {groupEvidenceForDisplay(controlledExcerpt, envelope.evidenceDisplay, envelope.messageId).map((group) => (
-                <GroupedEvidence key={group.key} group={group} sessionId={sessionId} messageId={envelope.messageId} variant="excerpt" />
+                <GroupedEvidence key={group.key} group={group} sessionId={sessionId} messageId={envelope.messageId} publicationHash={controlledExcerpt.publication_hash} variant="excerpt" />
               ))}
               </div>
             </>

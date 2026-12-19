@@ -1,16 +1,20 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useEffect, useState } from "react";
 import { cleanSourceTitle } from "@/lib/result-markdown";
 import { RecordExcerpt, SnapshotText } from "./RecordExcerpt";
 import { getPatientRecordPageContent, patientRecordPageImage, getPatientRecordSnapshotDetail, getPatientRecordUnitExcerpt,
-  getTableReviewItem, getSupplementSource, getSkillRunKnowledgeSourceMeta, getSkillRunKnowledgeSourceDownloadUrl,
+  getTableReviewItem, getSupplementSource, getSkillRunKnowledgeSourceMeta,
   getLabelLibraryLabel,
-  userHeaders, type ResultSource, type PatientRecordPageContent, type PatientRecordSnapshotDetail,
+  type ResultSource, type PatientRecordPageContent, type PatientRecordSnapshotDetail,
   type SupplementSource, type TableSourceDisplay } from "@/lib/api";
 import { unitBoxPercent } from "@/lib/patient-record-reading";
 import { hasPdfRowLocation } from "@/lib/patient-record-location";
-import { PdfPageViewer } from "@/components/review-detail/PdfPageViewer";
+import { OriginalPage, originalLocationNotice, originalPageError, originalLocationError } from "./OriginalPage";
+import { CitationReviewNotice } from "@/components/knowledge-sources/CitationReviewNotice";
+import { CitationPdfPreview } from "@/components/knowledge-sources/CitationPdfPreview";
+import { skillRunKnowledgeSourceOwner } from "@/lib/knowledge-source-preview";
+export { zoomRegion } from "./OriginalPage";
 
 type Location = Record<string, unknown>;
 const object = (value: unknown): Location => value && typeof value === "object" && !Array.isArray(value) ? value as Location : {};
@@ -119,7 +123,6 @@ export function sourceLabel(source: ResultSource | undefined, id: string, refs?:
 
 type TextRange = [number, number];
 const savedQuote = (source: ResultSource) => source.quote || source.excerpt || '';
-const originalLocationNotice = '这段摘录无法定位到原文中的唯一位置。';
 
 /** The source's stored windows use Python code-point offsets. Render with JS offsets. */
 function windowRange(text: string, start: unknown, end: unknown): TextRange | null {
@@ -225,9 +228,9 @@ function RecordPage({version, page, parse, locators, source, rowCitation, showEx
     void patientRecordPageImage(version, page).then(value => {
       url = value;
       if (active) setImage(value); else URL.revokeObjectURL(value);
-    }).catch(() => { if (active) setImageError('原页读取失败，以下保留已保存的摘录。'); });
+    }).catch(() => { if (active) setImageError(originalPageError); });
     void getPatientRecordPageContent(version, page, parse, 'all').then(value => { if (active) setContent(value); })
-      .catch(() => { if (active) setContentError('定位信息读取失败，以下保留原页和摘录。'); });
+      .catch(() => { if (active) setContentError(originalLocationError); });
     return () => { active = false; if (url) URL.revokeObjectURL(url); };
   }, [version, page, parse]);
   const [size, setSize] = useState<{w: number; h: number} | null>(null);
@@ -241,48 +244,17 @@ function RecordPage({version, page, parse, locators, source, rowCitation, showEx
   const matchingUnits = locatedUnits.length === 1 ? locatedUnits : [];
   const boxes = (rowCitation ? [] : matchingUnits)
     .map(unit => ({id: unit.unit_id, box: unitBoxPercent(unit)})).filter((b): b is {id: string; box: [number, number, number, number]} => !!b.box);
-  const region = zoomRegion(boxes.map(b => b.box));
-  return <div className="space-y-2">
-    <div className="flex items-baseline justify-between gap-2"><p className="text-sm">第 {page} 页</p>
-      {image ? <a href={image} target="_blank" rel="noreferrer" className="text-sm text-primary underline">放大整页（新窗口）</a> : null}</div>
-    {image && region && size ? <figure className="space-y-1" data-testid="source-zoom">
-      {/* The cited part of the page at reading size; the whole page stays below for context. */}
-      <div className="relative overflow-hidden rounded-md border border-faint bg-white"
-        style={{aspectRatio: `${region.w * size.w} / ${region.h * size.h}`}}>
-        <img src={image} alt={`病历原页 · 第${page}页 · 引用处放大`} className="absolute max-w-none"
-          style={{width: `${10000 / region.w}%`, left: `${-region.x * 100 / region.w}%`, top: `${-region.y * 100 / region.h}%`}} />
-        {boxes.map(({id, box}) => <span key={id} className="pointer-events-none absolute border-2 border-yellow-500 bg-yellow-300/45"
-          style={{left: `${(box[0] - region.x) * 100 / region.w}%`, top: `${(box[1] - region.y) * 100 / region.h}%`,
-            width: `${box[2] * 100 / region.w}%`, height: `${box[3] * 100 / region.h}%`}} />)}
-      </div>
-      <figcaption className="text-xs text-muted-foreground">引用处（放大）</figcaption>
-    </figure> : null}
-    {image ? <div className="relative"><img src={image} alt={`病历原页 · 第${page}页`} className="block h-auto w-full"
-        onLoad={e => setSize({w: e.currentTarget.naturalWidth, h: e.currentTarget.naturalHeight})} />
-        {boxes.map(({id, box}) => <span key={id} data-testid="source-unit-highlight" aria-label="引用原文单元"
-            className="pointer-events-none absolute border-2 border-yellow-500 bg-yellow-300/45"
-            style={{left: `${box[0]}%`, top: `${box[1]}%`, width: `${box[2]}%`, height: `${box[3]}%`}} />)}
-      </div> : !imageError ? <p className="text-sm text-muted-foreground">正在加载原页…</p> : null}
-    {imageError || contentError ? <p role="status" className="text-xs text-muted-foreground">{imageError || contentError}</p> : null}
+  return <OriginalPage page={page} boxes={boxes} size={size} title="病历原页"
+    openUrl={image || undefined} imageError={imageError} contentError={contentError}
+    renderPage={image ? (style, className, alt) => <img src={image} alt={alt} className={className}
+      style={style} onLoad={e => setSize({w: e.currentTarget.naturalWidth, h: e.currentTarget.naturalHeight})} /> : undefined}>
     {table}
     {(content || contentError) && !matchingUnits.length &&
       <p className="text-xs text-muted-foreground">{rowCitation ? '这次没有能核对的表头或原句位置。' : originalLocationNotice}</p>}
     {showExcerpt && !table && (rowCitation
       ? <RecordExcerpt text={savedQuote(source)} highlighted={false} format="record-fields" />
       : <Excerpt source={source} highlighted={matchingUnits.length > 0} />)}
-  </div>;
-}
-
-/** Union of the cited boxes (page percent), padded and at least 30% of the page wide, kept inside the page. */
-export function zoomRegion(boxes: [number, number, number, number][]): {x: number; y: number; w: number; h: number} | null {
-  if (!boxes.length) return null;
-  let x0 = Math.min(...boxes.map(b => b[0])) - 4, y0 = Math.min(...boxes.map(b => b[1])) - 3;
-  let x1 = Math.max(...boxes.map(b => b[0] + b[2])) + 4, y1 = Math.max(...boxes.map(b => b[1] + b[3])) + 3;
-  const grow = (a: number, b: number, min: number) => { const extra = Math.max(0, min - (b - a)) / 2; return [a - extra, b + extra]; };
-  [x0, x1] = grow(x0, x1, 30); [y0, y1] = grow(y0, y1, 6);
-  const fit = (a: number, b: number) => { const len = Math.min(100, b - a); const start = Math.min(Math.max(0, a), 100 - len); return [start, len]; };
-  const [x, w] = fit(x0, x1), [y, h] = fit(y0, y1);
-  return {x, y, w, h};
+  </OriginalPage>;
 }
 
 function SnapshotRecord({locators, source}: {locators: Location[]; source: ResultSource}) {
@@ -511,24 +483,20 @@ function LabelOriginal({source}: {source: ResultSource}) {
   </div>;
 }
 
+export function KnowledgeRefNotice({source, runId}: {source?: ResultSource; runId?: string}) {
+  if (!source?.source_ref || !source.document_id || source.document_id.startsWith('label:')
+      || source.locator_kind === 'file_unit' || source.source_kind === 'skill_rule' || source.rule_id
+      || ['record','record_fact','mda_medcase','table_object','supplement','run_input'].includes(source.source_kind || '')) return null;
+  return <CitationReviewNotice owner={skillRunKnowledgeSourceOwner(runId)} sourceRef={source.source_ref}
+    page={pageNumber(locations(source)[0]?.page_no)}/>;
+}
+
 function KnowledgePage({source, runId}: {source: ResultSource; runId: string}) {
-  const [open, setOpen] = useState(false), [error, setError] = useState('');
-  const headers = useMemo(() => userHeaders(), []);
-  const failed = useCallback(() => setError('资料原页读取失败，以下保留已保存的摘录。'), []);
-  const loaded = useCallback(() => {}, []);
+  const owner = skillRunKnowledgeSourceOwner(runId);
   const page = pageNumber(locations(source)[0]?.page_no);
-  async function show() {
-    setError('');
-    try {
-      const meta = await getSkillRunKnowledgeSourceMeta(runId, source.source_ref!);
-      if (meta.preview_supported === 'pdf') setOpen(true); else setError('该资料不支持 PDF 原页预览，以下保留已保存的摘录。');
-    } catch { failed(); }
-  }
-  return <div className="space-y-2">{page ? <p className="text-sm">第 {page} 页</p> : null}
-    <button type="button" onClick={() => void show()} className="text-sm text-primary underline">{page ? '打开对应页' : '打开资料'}</button>
-    {open ? <PdfPageViewer url={getSkillRunKnowledgeSourceDownloadUrl(runId, source.source_ref!)} headers={headers}
-      pageNumber={page || 1} pageWidth={640} title={`${source.document_name || '资料'}${page ? ` · 第${page}页` : ''}`} onDocumentLoadSuccess={loaded} onDocumentLoadError={failed} /> : null}
-    {error ? <p role="status">{error}</p> : open && <p className="text-xs text-muted-foreground">已打开资料；这段摘录在原页上的位置还未核对。</p>}
+  return <div className="space-y-2">
+    {owner && source.source_ref && <CitationPdfPreview owner={owner} sourceRef={source.source_ref}
+      initialPage={page} title={source.document_name || '资料'} />}
     <Excerpt source={source} />
   </div>;
 }
@@ -624,7 +592,7 @@ export function SourceGroupPanel({ids, refs, runId}: {ids: string[]; refs: Recor
         const source = refs[id];
         if (!source) return null;
         return <li key={id} className="space-y-2 border-t border-faint pt-2">
-          <h4 className="text-sm font-medium">{index + 1}. {sourceLabel(source, id, refs)}</h4>
+          <h4 className="text-sm font-medium">{index + 1}. {sourceLabel(source, id, refs)}<KnowledgeRefNotice source={source} runId={runId}/></h4>
           {open === id ? <SourcePanel id={id} source={source} refs={refs} runId={runId} />
             : source.checkpoint_locator_only ? null : <Excerpt source={source} />}
           <button type="button" className="text-sm text-primary underline" aria-expanded={open === id}

@@ -206,6 +206,7 @@ import { chatKnowledgeSourceOwner, runSkillResultKnowledgeSourceOwner, type Know
 import {
   bindLiveKnowledgeGrounding,
   boundKnowledgeGroundingFromMessage,
+  formatKnowledgeExcerpt,
   knowledgeSourceForRef,
   type BoundKnowledgeGrounding,
   type KnowledgeGrounding,
@@ -3637,7 +3638,13 @@ export const MessageBubble = React.memo(function MessageBubble({
       chatArtifactsEnabled={chatArtifactsEnabled}
       piExperience={isPiDefaultAgentTurn}
       knowledgeGrounding={isPiDefaultAgentTurn ? knowledgeGrounding : null}
-      onSelectKnowledgeSource={setSelectedKnowledgeSourceRef}
+      sourceOwner={knowledgeSourceOwner}
+      onSelectKnowledgeSource={ref => {
+        const source = knowledgeSourceForRef(knowledgeGrounding, ref);
+        if (source?.page_no && !source.document_id.startsWith("label:") && knowledgeSourceOwner)
+          setPreviewKnowledgeSourceRef(ref);
+        else setSelectedKnowledgeSourceRef(ref);
+      }}
     />
   ) : null;
 
@@ -3652,6 +3659,7 @@ export const MessageBubble = React.memo(function MessageBubble({
           key={`${message.id}:grounded-markdown`}
           content={message.content}
           grounding={knowledgeGrounding}
+          sourceOwner={knowledgeSourceOwner}
           onSelectSource={knowledgeSourceOwner ? setPreviewKnowledgeSourceRef : undefined}
           showExcerpts
           showUncitedSources
@@ -3858,6 +3866,7 @@ export const MessageBubble = React.memo(function MessageBubble({
           onOpenChange={(open) => { if (!open) setPreviewKnowledgeSourceRef(null); }}
           owner={knowledgeSourceOwner}
           sourceRef={previewKnowledgeSourceRef}
+          excerpt={previewKnowledgeSource?.excerpt ? formatKnowledgeExcerpt(previewKnowledgeSource.excerpt) : undefined}
           initialPage={previewKnowledgeSource?.page_no}
           docTitle={previewKnowledgeSource?.document_name}
         />

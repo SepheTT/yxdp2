@@ -5,7 +5,7 @@ import { MarkdownRenderer } from "@/components/chat/MarkdownRenderer";
 import { evidenceFloorMarkdown, resultTableBreaks } from "@/lib/result-markdown";
 import type { Components } from "react-markdown";
 import type { ResultSource } from "@/lib/api";
-import { sourceIdentity, sourceLabel } from "./SourcePanel";
+import { KnowledgeRefNotice, sourceIdentity, sourceLabel } from "./SourcePanel";
 
 const { renderToStaticMarkup } = require("react-dom/server") as { renderToStaticMarkup: (body: ReactNode) => string };
 
@@ -215,9 +215,9 @@ const groupName: Record<ReturnType<typeof sourceKind>, string> = {
   病历: "病历原文", 原表: "原表", 本次填写: "使用者填写", 依据: "依据",
 };
 
-export function AuthorResultBody({ text, refs, fallbackSources = [], selected = null, onSelect, exportMode = false,
+export function AuthorResultBody({ text, refs, runId, fallbackSources = [], selected = null, onSelect, exportMode = false,
   writing = false, wordAnchor, floor = false, oneSourcePerBlock = false, cleanRecordWrappers = oneSourcePerBlock, reportFactIds = false }: {
-  text: string; refs: Record<string, ResultSource>; selected?: string | null;
+  text: string; refs: Record<string, ResultSource>; runId?: string; selected?: string | null;
   fallbackSources?: string[];
   onSelect?: (ids: string[]) => void; exportMode?: boolean; writing?: boolean;
   wordAnchor?: (ids: string[]) => string;
@@ -241,11 +241,11 @@ export function AuthorResultBody({ text, refs, fallbackSources = [], selected = 
       const entry = ids.length > 1 ? `${kind} ${ids.length} 处` : label;
       if (exportMode && wordAnchor) return <a href={wordAnchor(ids)}>（{entry}）</a>;
       if (exportMode) return <span>（{label}）</span>;
-      return <button type="button" data-author-citation onClick={() => onSelect?.(ids)} aria-pressed={selected === group}
+      return <><button type="button" data-author-citation onClick={() => onSelect?.(ids)} aria-pressed={selected === group}
         data-writing-citation={writing ? ids.length : undefined}
         title={label} aria-label={label}
         className={`mx-0.5 whitespace-nowrap rounded px-1 text-sm underline-offset-2 ${selected === group ? "bg-primary text-primary-foreground" : "text-primary underline"}`}>
-        {entry}</button>;
+        {entry}</button>{ids.map(ref => <KnowledgeRefNotice key={ref} source={refs[ref]} runId={runId}/>)}</>;
     } };
   return exportMode
     ? <ReactMarkdown remarkPlugins={[...markdownRemarkPlugins(), ...plugins]} components={components}>{body}</ReactMarkdown>

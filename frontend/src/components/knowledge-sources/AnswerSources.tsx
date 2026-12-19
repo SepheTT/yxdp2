@@ -11,6 +11,8 @@ import {
   type AnswerSourceSelection,
   type KnowledgeGrounding,
 } from "@/lib/knowledge-grounding";
+import { CitationReviewNotice } from "./CitationReviewNotice";
+import type { KnowledgeSourceOwner } from "@/lib/knowledge-source-preview";
 import { cn } from "@/lib/utils";
 
 /**
@@ -42,9 +44,11 @@ const MAX_EXCERPTS = 2;
 export function AnswerSources({
   grounding,
   onOpenSource,
+  owner,
   className,
 }: {
   grounding?: KnowledgeGrounding | null;
+  owner?: KnowledgeSourceOwner | null;
   onOpenSource?: (sourceRef: string) => void;
   className?: string;
 }) {
@@ -67,14 +71,16 @@ export function AnswerSources({
         参考来源
       </span>
       {visible.map((selection) => (
-        <SourceChip
-          key={selection.group.key}
+        <React.Fragment key={selection.group.key}><SourceChip
           group={selection.group}
-          sourceRef={openableSourceRef(selection)}
+          sourceRef={openableSourceRef(selection)} selection={selection} owner={owner}
           onOpenSource={onOpenSource}
         />
+        {selection.sources.filter(source => !source.document_id.startsWith("label:")).map(source =>
+          <CitationReviewNotice key={source.source_ref} owner={owner} sourceRef={source.source_ref} page={source.page_no}/>)}
+        </React.Fragment>
       ))}
-      {overflow.length > 0 ? <OverflowSources selections={overflow} onOpenSource={onOpenSource} /> : null}
+      {overflow.length > 0 ? <OverflowSources selections={overflow} onOpenSource={onOpenSource} owner={owner} /> : null}
     </div>
   );
 }
@@ -82,10 +88,12 @@ export function AnswerSources({
 function SourceChip({
   group,
   sourceRef,
+  selection, owner,
   onOpenSource,
 }: {
   group: AnswerSourceGroup;
   sourceRef?: string;
+  selection: AnswerSourceSelection; owner?: KnowledgeSourceOwner | null;
   onOpenSource?: (sourceRef: string) => void;
 }) {
   const canOpen = Boolean(onOpenSource && sourceRef);
@@ -119,27 +127,29 @@ function SourceChip({
             {excerpt}
           </blockquote>
         ))}
-        <div className="mt-3 flex justify-end">
-          <Button
-            size="sm"
-            variant="ghost"
-            disabled={!canOpen}
-            data-testid="answer-source-open"
-            onClick={canOpen ? () => onOpenSource!(sourceRef!) : undefined}
-          >
+        {owner && selection.sources.some(source => !source.document_id.startsWith("label:")) ?
+          <div className="mt-2 space-y-1">{selection.sources.map((source, index) => <div key={index}>
+            <Button size="sm" variant="ghost" disabled={!onOpenSource || !source.source_ref}
+              data-testid="answer-source-open" onClick={() => onOpenSource?.(source.source_ref)}>
+              {source.page_no ? `查看第 ${source.page_no} 页原文` : "查看原文"}{selection.sources.filter(item => item.page_no === source.page_no).length > 1 ? `（${index + 1}）` : ""}
+            </Button>{!source.document_id.startsWith("label:") && <CitationReviewNotice owner={owner} sourceRef={source.source_ref} page={source.page_no}/>}
+          </div>)}</div> : <div className="mt-3 flex justify-end">
+          <Button size="sm" variant="ghost" disabled={!canOpen} data-testid="answer-source-open"
+            onClick={canOpen ? () => onOpenSource!(sourceRef!) : undefined}>
             {canOpen ? "查看原文" : "原文不可打开"}
           </Button>
-        </div>
+        </div>}
       </PopoverContent>
     </Popover>
   );
 }
 
 function OverflowSources({
-  selections,
+  selections, owner,
   onOpenSource,
 }: {
   selections: AnswerSourceSelection[];
+  owner?: KnowledgeSourceOwner | null;
   onOpenSource?: (sourceRef: string) => void;
 }) {
   return (
@@ -155,22 +165,11 @@ function OverflowSources({
       </PopoverTrigger>
       <PopoverContent align="start" className="w-80 p-3">
         <div className="space-y-2">
-          {selections.map((selection) => {
-            const ref = openableSourceRef(selection);
-            const canOpen = Boolean(onOpenSource && ref);
-            return (
-              <Button
-                key={selection.group.key}
-                variant="ghost"
-                size="sm"
-                className="w-full justify-start text-left font-normal"
-                disabled={!canOpen}
-                onClick={canOpen ? () => onOpenSource!(ref!) : undefined}
-              >
-                {selection.group.documentName}
-              </Button>
-            );
-          })}
+          {selections.map(selection => <div key={selection.group.key}><SourceChip group={selection.group}
+            selection={selection} owner={owner} sourceRef={openableSourceRef(selection)} onOpenSource={onOpenSource}/>
+            {selection.sources.filter(source => !source.document_id.startsWith("label:")).map(source =>
+              <CitationReviewNotice key={source.source_ref} owner={owner} sourceRef={source.source_ref} page={source.page_no}/>)}
+          </div>)}
         </div>
       </PopoverContent>
     </Popover>

@@ -73,3 +73,6 @@ export function SourcePdfCanvas({
     </Document>
   );
 }
+
+// The citation reader shares the same local worker and physical-page rendering.
+export {pdfjs};

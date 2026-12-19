@@ -1,9 +1,12 @@
 "use client";
 
 import React, { useMemo } from "react";
+import { CitationReviewNotice } from "@/components/knowledge-sources/CitationReviewNotice";
+import type { KnowledgeSourceOwner } from "@/lib/knowledge-source-preview";
 import { MarkdownRenderer } from "./MarkdownRenderer";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import {
+  formatKnowledgeExcerpt,
   knowledgeSourcesInCitationOrder,
   type KnowledgeGrounding,
   type KnowledgeGroundingSource,
@@ -105,6 +108,7 @@ export function GroundedCitationMarkdown({
   content,
   grounding,
   onSelectSource,
+  sourceOwner,
   showExcerpts = false,
   showUncitedSources = false,
   className = "prose prose-sm max-w-none overflow-x-hidden prose-table:w-full prose-table:table-fixed prose-th:break-words prose-td:break-words prose-pre:whitespace-pre-wrap prose-pre:break-words prose-code:break-words",
@@ -112,6 +116,7 @@ export function GroundedCitationMarkdown({
   content: string;
   grounding?: KnowledgeGrounding | null;
   onSelectSource?: (sourceRef: string) => void;
+  sourceOwner?: KnowledgeSourceOwner | null;
   showExcerpts?: boolean;
   showUncitedSources?: boolean;
   className?: string;
@@ -132,7 +137,7 @@ export function GroundedCitationMarkdown({
         const token = node?.properties?.["data-pi-citation-token"] ?? node?.properties?.dataPiCitationToken;
         const binding = typeof token === "string" ? bindings.get(token) : undefined;
         if (!binding) return <button {...props}>{children}</button>;
-        return <GroundedCitation binding={binding} showExcerpt={showExcerpts} onSelectSource={onSelectSource}>
+        return <GroundedCitation sourceOwner={sourceOwner} binding={binding} showExcerpt={showExcerpts} onSelectSource={onSelectSource}>
           {children}
         </GroundedCitation>;
       },
@@ -142,7 +147,7 @@ export function GroundedCitationMarkdown({
         return <div className="not-prose mt-3 flex flex-wrap items-center gap-2 border-t border-faint pt-2" data-testid="answer-sources">
           <span className="text-xs text-muted-foreground">参考来源</span>
           {sources.map((source, index) => source && !cited.has(source) && (
-            <GroundedCitation key={index} binding={{ number: index + 1, source }}
+            <GroundedCitation sourceOwner={sourceOwner} key={index} binding={{ number: index + 1, source }}
               showExcerpt onSelectSource={onSelectSource} uncited>
               [{index + 1}] {source.document_name}{source.page_no ? ` · 第 ${source.page_no} 页` : ""}
             </GroundedCitation>
@@ -153,16 +158,19 @@ export function GroundedCitationMarkdown({
   />;
 }
 
-function GroundedCitation({ binding, children, onSelectSource, showExcerpt, uncited = false }: {
+function GroundedCitation({ binding, children, onSelectSource, sourceOwner, showExcerpt, uncited = false }: {
   binding: CitationBinding;
   children: React.ReactNode;
   onSelectSource?: (sourceRef: string) => void;
   showExcerpt: boolean;
   uncited?: boolean;
+  sourceOwner?: KnowledgeSourceOwner | null;
 }) {
   const { number, source } = binding;
   const openFile = onSelectSource && source.source_ref ? () => onSelectSource(source.source_ref) : undefined;
-  const showPopover = uncited || (showExcerpt && (Boolean(source.excerpt) || !openFile));
+  const physicalPage = !source.document_id.startsWith("label:") ? source.page_no ?? undefined : null;
+  const directPage = Boolean(physicalPage && sourceOwner && openFile);
+  const showPopover = !directPage && (uncited || (showExcerpt && (Boolean(source.excerpt) || !openFile)));
   const button = <button
     type="button"
     className="mx-0.5 inline-flex align-baseline font-medium text-primary underline decoration-primary/35 underline-offset-2 hover:decoration-primary focus-visible:rounded-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
@@ -170,16 +178,16 @@ function GroundedCitation({ binding, children, onSelectSource, showExcerpt, unci
     data-testid={uncited ? "answer-source-chip" : "pi-inline-citation"}
     onClick={showPopover ? undefined : openFile}
   >{children}</button>;
-  if (!showPopover) return button;
-  return <Popover>
+  if (!showPopover) return <>{button}<CitationReviewNotice owner={sourceOwner} sourceRef={source.source_ref} page={physicalPage}/></>;
+  return <><Popover>
     <PopoverTrigger asChild>{button}</PopoverTrigger>
     <PopoverContent align="start" className="max-h-96 w-96 overflow-y-auto p-4"
       data-testid={uncited ? "answer-source-detail" : "inline-citation-excerpt"}>
       <p className="break-words text-sm font-medium">{source.document_name}{source.page_no ? ` · 第 ${source.page_no} 页` : ""}</p>
       {source.excerpt && <blockquote className="mt-2 whitespace-pre-wrap break-words border-l-2 border-border pl-3 text-sm leading-6">{
-        source.excerpt.replace(/^\s*-[ \t]+(?=\S)(?![.．]?\p{Decimal_Number})/u, "")
+        formatKnowledgeExcerpt(source.excerpt)
       }</blockquote>}
       {openFile && <button type="button" className="mt-3 text-sm text-primary underline" onClick={openFile}>查看文件</button>}
     </PopoverContent>
-  </Popover>;
+  </Popover><CitationReviewNotice owner={sourceOwner} sourceRef={source.source_ref} page={physicalPage}/></>;
 }
