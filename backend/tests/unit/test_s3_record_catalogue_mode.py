@@ -13,11 +13,12 @@ from unittest.mock import patch
 from app.services import patient_record_result_contract as gate
 from app.services.check_items_contract import render as render_check_items
 from app.services.material_blocks import skill_input
-from app.services.material_blocks.run_budget import estimate_tokens
+from app.services.material_blocks.run_budget import CAL3_ESTIMATE, LEGACY_ESTIMATE, estimate_tokens
 from app.services.material_blocks.skill_input import RecordSkillInput, CONTRACT, skill_report_prompt
 from app.services.patient_record_output_budget import size
 from app.services.patient_record_qa_evidence import digest
-from app.services.tool_loop_budget import ToolLoopBudget
+from app.services.runtime_limits import apply_budget, derive_budget
+from app.services.tool_loop_budget import ToolLoopBudget, ToolLoopBudgetExceeded
 from app.services.tool_runtime.bound_document_input import BoundDocumentInput
 from app.services.tool_runtime.registry import RuntimeToolSet, ToolDispatchResult
 from tests.unit import test_record_skill_input as helpers
@@ -69,23 +70,105 @@ class RecordCatalogueModeTests(unittest.TestCase):
             payload.update(has_more=True, continuation='synthetic-continuation')
         return result
 
-    def make(self, material_plan=None, max_input=48000):
+    def make(self, material_plan=None, max_input=48000, *, budget=None, findings_enabled=False, user_input='check'):
         names = ('patient_record_medication_list', 'patient_record_list_records', 'patient_record_read_original', 'search_skill_kb')
         tool_set = RuntimeToolSet(schemas=[dict(type='function', function=dict(name=n,
             parameters=dict(type='object', properties={}))) for n in names],
             executors={n: (lambda args, n=n: self.dispatch(n, args)) for n in names})
         version = dict(input_schema=INPUT, material_inputs={}, skill_config_json={
             'record_reading_contract': CONTRACT, 'material_plan': material_plan or MED_PLAN()})
-        budget = ToolLoopBudget(SimpleNamespace(skill_tool_loop_max_input_tokens=max_input))
-        self.prompt = 'system' + skill_report_prompt(self.context)
+        budget = budget or ToolLoopBudget(SimpleNamespace(skill_tool_loop_max_input_tokens=max_input))
+        self.prompt = 'system' + skill_report_prompt(self.context, findings_enabled=findings_enabled)
         return RecordSkillInput(conn=None, run_id='run', context=self.context, version=version,
-            tool_set=tool_set, registry=self.registry, loop_budget=budget, prompt=self.prompt, user_input='check')
+            tool_set=tool_set, registry=self.registry, loop_budget=budget, prompt=self.prompt, user_input=user_input,
+            findings_enabled=findings_enabled)
 
     def first_request(self, reader):
         return [dict(role='system', content=reader.system_prompt(self.prompt)), dict(role='user', content='check'), reader.message()]
 
     def mode_step(self, reader):
         return next(s for s in reader.steps if s['step'] == 'record_input_mode')
+
+    def frozen_budget(self, estimate_policy=CAL3_ESTIMATE, *, output=16384):
+        budget = ToolLoopBudget(SimpleNamespace(llm_temperature=0.2, llm_top_p=0.8,
+            llm_max_tokens=output or 8192, llm_reasoning_split=True))
+        frozen = derive_budget(dict(S=111616, O=output, capacity_source='fixture'), route='record', checks=[])
+        apply_budget(budget, dict(frozen, estimate_policy=estimate_policy, model_name='fixture'))
+        return budget
+
+    def test_fast_gate_uses_recovery_room_only_with_calibration_findings_and_frozen_capacity(self):
+        choose = RecordSkillInput._choose_input_mode
+        eligible = self.frozen_budget()
+        old_threshold = eligible.max_input // 2
+        fast_threshold = int(0.85 * eligible.max_input) - 12000
+        unfrozen = ToolLoopBudget(SimpleNamespace(skill_tool_loop_max_input_tokens=48000))
+        unfrozen.estimate_policy = CAL3_ESTIMATE
+        cases = (
+            ('equal', eligible, True, fast_threshold, 'fast', fast_threshold),
+            ('above', self.frozen_budget(), True, fast_threshold + 1, 'summary', fast_threshold),
+            ('legacy', self.frozen_budget(LEGACY_ESTIMATE), True, old_threshold + 1, 'summary', old_threshold),
+            ('unfrozen', unfrozen, True, 24001, 'summary', 24000),
+            ('no_output', self.frozen_budget(output=None), True, old_threshold + 1, 'summary', old_threshold),
+            ('findings_off', self.frozen_budget(), False, old_threshold + 1, 'summary', old_threshold),
+        )
+        for name, budget, findings, estimate, mode, threshold in cases:
+            with self.subTest(name=name):
+                def choose_at_boundary(reader, *args):
+                    with patch.object(budget, 'estimate_tokens', side_effect=[estimate, 60000, 55000]):
+                        choose(reader, *args)
+
+                # CAL3 normally gets its model name from frozen limits. Stub
+                # payload assembly for the synthetic no-snapshot combination.
+                with patch.object(budget, 'payload', return_value={}), \
+                        patch.object(RecordSkillInput, '_choose_input_mode', choose_at_boundary):
+                    step = self.mode_step(self.make(budget=budget, findings_enabled=findings))
+                self.assertEqual(step['input_mode'], mode)
+                self.assertEqual(step['fast_threshold_tokens'], threshold)
+                self.assertEqual(step['threshold_tokens'], budget.max_input // 2)
+                if mode == 'summary':
+                    self.assertEqual(step['estimated_tokens']['catalogue'], 60000)
+
+    def test_fast_input_with_unsent_heavy_return_hits_transport_cap_and_can_close(self):
+        budget = self.frozen_budget()
+        user_input = '材料输入' * 22000
+        reader = self.make(budget=budget, findings_enabled=True, user_input=user_input)
+        self.assertEqual(reader.input_mode, 'fast')
+        tools = reader.tool_set.schemas
+        kwargs = dict(max_tokens=budget.max_output)
+        messages = [dict(role='system', content=reader.system_prompt(self.prompt)),
+                    dict(role='user', content=user_input), reader.message()]
+        first = budget.payload(messages, tools, kwargs)
+        self.assertGreater(budget.estimate_tokens(first), budget.max_input // 2)
+        charged = budget.reserve_attempt(first)
+        budget.input_sent(messages)
+
+        # A new result cannot be reclaimed before the model sees it.
+        heavy = dict(role='tool', tool_call_id='heavy', content=json.dumps(
+            dict(tool='search_skill_kb', ok=True, content='合成结果' * 20000), ensure_ascii=False))
+        unsent = copy.deepcopy(heavy)
+        messages.extend([dict(role='assistant', tool_calls=[dict(id='heavy', type='function',
+            function=dict(name='search_skill_kb', arguments='{}'))]), heavy])
+        self.assertEqual(budget.stop_reason(messages, tools, kwargs), 'input_cap')
+        self.assertEqual(messages[-1], unsent)
+        oversized = budget.payload(messages, tools, kwargs)
+        self.assertGreater(budget.estimate_tokens(oversized) + oversized['max_tokens'], 128000)
+        with self.assertRaisesRegex(ToolLoopBudgetExceeded, 'input_cap'):
+            budget.reserve_attempt(oversized, retry_reserved=charged)
+        self.assertEqual((budget.attempts, budget.total_input), (1, charged))
+
+        closing_requests = []
+        def close(sent, schemas, **options):
+            self.assertEqual(schemas, [])
+            payload = budget.payload(sent, schemas, options)
+            self.assertLessEqual(budget.estimate_tokens(payload) + payload['max_tokens'], 128000)
+            closing_requests.append(sent)
+            return dict(tool_calls=[{}]) if len(closing_requests) == 1 else dict(content='{}')
+
+        closing = budget.finalize(messages, call_model=close, kwargs=kwargs, reason='input_cap')
+        self.assertEqual(closing['output'], '{}')
+        self.assertEqual(len(closing_requests), 2)
+        self.assertTrue(closing['audit']['tool_call_retry'])
+        self.assertEqual(closing['audit']['retry_history_mode'], 'text_only')
 
     def test_document_navigation_preserves_gaps_and_physical_his_entry_points(self):
         rows = [dict(type='甲', start_page=2, end_page=4), dict(type='甲', start_page=5, end_page=5),

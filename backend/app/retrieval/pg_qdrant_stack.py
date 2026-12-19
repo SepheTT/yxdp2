@@ -19,6 +19,7 @@ from app.retrieval.vector_qdrant import (
     upsert_semantic_chunks,
 )
 from app.services.document_semantic_context import hard_context_allows
+from app.services.document_search_text import formula_query_variants
 
 
 logger = logging.getLogger(__name__)
@@ -674,15 +675,38 @@ def search_kb_hybrid(
                tuple(query_facet_doc_ids or []))
         if _lexical_cache is not None and key in _lexical_cache:
             return deepcopy(_lexical_cache[key])
-        hits = _grouped_lexical_candidates(
-            query, scope=lexical_scope, candidate_limit=candidate_limit,
-            require_searchable=require_searchable,
-            prioritize_query_terms=bool(prioritize_query_terms),
-            query_facet_ranking=bool(query_facet_ranking),
-            **({"query_title_context": True} if query_title_context else {}),
-            query_facet_doc_ids=list(query_facet_doc_ids or []),
-            conn=sql_conn, deadline_monotonic=sql_deadline,
-        ) if lexical_doc_ids else []
+        from app.retrieval.pg_fts import lexical_candidate_sort_key
+
+        hits = []
+        if lexical_doc_ids:
+            variants = formula_query_variants(query)
+            literal_count = 0
+            try:
+                for index, variant in enumerate(variants):
+                    hits.extend(_grouped_lexical_candidates(
+                        variant, scope=lexical_scope, candidate_limit=candidate_limit,
+                        require_searchable=require_searchable,
+                        prioritize_query_terms=bool(prioritize_query_terms),
+                        query_facet_ranking=bool(query_facet_ranking),
+                        **({"query_title_context": True} if query_title_context else {}),
+                        query_facet_doc_ids=list(query_facet_doc_ids or []),
+                        conn=sql_conn, deadline_monotonic=sql_deadline,
+                    ))
+                    if index == 0:
+                        literal_count = len(hits)
+            except Exception as exc:
+                if len(variants) > 1:
+                    hits.extend(getattr(exc, "lexical_candidates", []))
+                    merged = _dedupe_by_chunk_id(hits)
+                    exc.lexical_candidates = (sorted(merged, key=lexical_candidate_sort_key)[:candidate_limit]
+                                              if len(merged) > literal_count else merged)
+                raise
+            if len(variants) > 1:
+                hits = _dedupe_by_chunk_id(hits)
+                # An equivalent query returning only the original hits must
+                # preserve the original channel's order and rank scores.
+                if len(hits) > literal_count:
+                    hits = sorted(hits, key=lexical_candidate_sort_key)[:candidate_limit]
         if _lexical_cache is not None:
             _lexical_cache[key] = deepcopy(hits)
         return hits

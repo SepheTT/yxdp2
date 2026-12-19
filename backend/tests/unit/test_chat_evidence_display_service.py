@@ -110,6 +110,29 @@ class EvidenceOrganizationTests(unittest.TestCase):
         self.pub["excerpts"][0]["content_hash"] = "tampered"
         self.assertEqual(sum(g["kind"] == "fallback" for g in self.project()["groups"]), 1)
 
+    def _source_chunk_fixture(self):
+        excerpt = self.pub["excerpts"][0]
+        document = excerpt["document"]
+        projection, ir = self.resources[service.document_key(document)]
+        chunk = projection["_chunks"][excerpt["chunk_id"]]
+        return excerpt, document, projection, ir, chunk
+
+    def test_source_chunk_accepts_matching_source_item_id(self):
+        excerpt, document, projection, ir, chunk = self._source_chunk_fixture()
+        self.assertTrue(chunk["source_ref"]["source_item_id"])
+        self.assertIs(service._source_chunk(excerpt, document, projection, ir), chunk)
+
+    def test_source_chunk_accepts_missing_source_item_id(self):
+        excerpt, document, projection, ir, chunk = self._source_chunk_fixture()
+        del chunk["source_ref"]["source_item_id"]
+        self.assertIs(service._source_chunk(excerpt, document, projection, ir), chunk)
+
+    def test_source_chunk_rejects_forged_source_item_id(self):
+        excerpt, document, projection, ir, chunk = self._source_chunk_fixture()
+        chunk["source_ref"]["source_item_id"] = "forged"
+        with self.assertRaisesRegex(ValueError, "^source_structure_replay_mismatch$"):
+            service._source_chunk(excerpt, document, projection, ir)
+
     def test_different_version_same_title_same_text_cannot_merge(self):
         extra = copy.deepcopy(self.pub["excerpts"][0])
         extra["source_ref"] = "different-source"

@@ -1244,6 +1244,9 @@ def _create_general_task_internal(
                 for k, v in text_inputs.items() if k not in resources}) or '执行固定流程。'
             payload = {**payload, 'options': {**(payload.get('options') or {}), '_workflow_inputs': workflow_inputs}}
         elif encounter_input:
+            from app.services.run_fields import require_fitting
+            # An answer is checked as typed: a list or an over-long text is refused, never stringified or cut.
+            require_fitting(version, text_inputs)
             normalized = {k: _stringify_general_value(v) for k, v in text_inputs.items()}
             missing = validate_inputs(version, normalized)
             if missing:
@@ -5179,6 +5182,9 @@ def _call_llm_with_tools(
     deadline (time.monotonic) bounds the whole call, transport replays and streaming included;
     should_stop is asked before every attempt. Both are optional and unused by ordinary calls.
     """
+    from app.llm import provider_quota
+    # Frozen at entry: every admission wait or resend wait of this logical call shares this window.
+    quota_deadline = time.monotonic() + provider_quota.SYNC_WAIT_SECONDS
     if packet_v2_snapshot is not None:
         if tools:
             raise ValueError('packet_v2_tools_forbidden')
@@ -5209,7 +5215,7 @@ def _call_llm_with_tools(
         request_hash,
         resolve_chat_completion_target,
     )
-    from app.llm.request_options import apply_llm_request_options, qwen36_thinking_metadata
+    from app.llm.request_options import tool_chat_payload, qwen36_thinking_metadata
 
     if not patient_record_run_id:
         target = resolve_chat_completion_target(
@@ -5218,32 +5224,15 @@ def _call_llm_with_tools(
             source_context=source_context,
             settings=settings,
         )
-    payload: dict[str, Any] = {
-        "model": target.model_name,
-        "messages": normalize_chat_messages(messages),
-        "temperature": temperature if temperature is not None else settings.llm_temperature,
-        "top_p": settings.llm_top_p,
-        "max_tokens": max_tokens if max_tokens is not None else settings.llm_max_tokens,
-    }
-    if response_format and not tools:
-        # Tool-free calls may ask the service for syntactically valid JSON.
-        payload["response_format"] = response_format
-    if tools:
-        payload["tools"] = tools
-        payload["tool_choice"] = "auto"
-        payload["stream"] = True  # some models (kimi) only return tool arguments in streaming mode
-        payload["stream_options"] = {"include_usage": True}
-    apply_llm_request_options(
-        payload,
-        model_name=target.model_name,
-        qwen36_thinking_mode=target.qwen36_thinking_mode,
-        reasoning_split=settings.llm_reasoning_split,
-        legacy_enable_thinking=getattr(settings, "llm_enable_thinking", False),
-    )
+    payload = tool_chat_payload(messages, tools, model_name=target.model_name,
+        thinking_mode=target.qwen36_thinking_mode, settings=settings, temperature=temperature,
+        max_tokens=max_tokens, response_format=response_format)
     if prepare_payload is not None:
         prepare_payload(target, payload)
+    from app.services.material_blocks.run_budget import ACTIVE
     from app.services.runtime_limits import admit_target_payload
-    capacity = admit_target_payload(target, payload)
+    material_budget = ACTIVE.get() if patient_record_run_id else None
+    capacity = admit_target_payload(target, payload, material_budget=material_budget)
     generation_params = {
         "runtime_capacity": capacity,
         "temperature": payload.get("temperature"),
@@ -5262,7 +5251,6 @@ def _call_llm_with_tools(
     attempts = 1 if single_attempt else max(1, settings.llm_retry_attempts + 1)
     last_error: Optional[Exception] = None
     logical_call_id = new_logical_call_id()
-    from app.services.material_blocks.run_budget import ACTIVE
     from app.services.tool_loop_budget import ACTIVE_TOOL_LOOP_BUDGET, ToolLoopBudgetExceeded
     loop_budget = ACTIVE_TOOL_LOOP_BUDGET.get()
     if loop_budget:
@@ -5274,7 +5262,6 @@ def _call_llm_with_tools(
     from app.services.runtime_limits import reserve_workspace_trial_attempt, settle_workspace_trial_attempt
     generation_params['max_tokens'] = payload.get('max_tokens')
     req_hash = request_hash(payload)
-    material_budget = ACTIVE.get() if patient_record_run_id else None
     request_timeout = max(settings.llm_timeout_seconds, 360) if patient_record_run_id else settings.llm_timeout_seconds
     from app.core.execution_settings import stream_content_idle_seconds, stream_tool_args_idle_seconds
     from app.llm.content_stream import content_lines, ContentIdleTimeout
@@ -5293,6 +5280,53 @@ def _call_llm_with_tools(
         if should_stop is not None and should_stop():
             raise RuntimeError("llm_call_stopped")
 
+    # Opt-in resend of an explicit, whitelisted 429 inside the same attempt:
+    # budgets stay reserved once, every send is audited, and all waits of this
+    # logical call share one SYNC_WAIT_SECONDS window. Off by default.
+    from app.core.execution_settings import rejection_requeue_codes
+    requeue_codes = frozenset() if single_attempt or before_dispatch is not None else rejection_requeue_codes()
+    send_index = -1
+    requeues = {'insufficient_quota': 0, 'limit_burst_rate': 0}
+    audited_rejection = None
+
+    def requeue_after(exc, *, caller_deadlines, attempt_params) -> bool:
+        """Audit an eligible rejection, wait if needed and say whether to resend."""
+        nonlocal audited_rejection
+        response = getattr(exc, 'response', None)
+        if isinstance(exc, ProviderQuotaExhausted):
+            # Only an A rejection that the quota classifier and the whitelist agree on.
+            kind = 'insufficient_quota' if exc.request_sent and exc.provider_code == exc.rejection == \
+                'insufficient_quota' else None
+        else:
+            # C needs the real response (Retry-After); billing verdicts never arrive here.
+            kind = provider_quota.rejection_kind(response)
+            kind = kind if kind == 'limit_burst_rate' else None
+        if kind not in requeue_codes:
+            return False
+        audit_call_id = record_chat_completion_attempt(
+            target, logical_call_id=logical_call_id, retry_index=send_index,
+            request_hash_value=req_hash, status_code=429,
+            elapsed_ms=int((time.monotonic() - started) * 1000), usage={},
+            error=exc, generation_params=attempt_params,
+        )
+        audited_rejection = exc
+        if kind == 'limit_burst_rate':
+            from app.llm.http_retry import retry_backoff
+            margin = retry_backoff(response, requeues[kind])
+        else:
+            margin = provider_quota.COOLDOWN_SECONDS  # the gate this rejection just set
+        remaining = min([quota_deadline, *caller_deadlines]) - time.monotonic()
+        if (should_stop is not None and should_stop()) or provider_quota.wait_blocked() \
+                or sum(requeues.values()) >= 3 or (kind == 'limit_burst_rate' and requeues[kind] >= 2) \
+                or remaining < 1 + margin or audit_call_id is None:
+            return False
+        requeues[kind] += 1
+        if kind == 'limit_burst_rate':
+            time.sleep(margin)
+            if quota_deadline - time.monotonic() < 1:
+                return False  # the shared window ran out during the backoff: do not send
+        return True
+
     with httpx.Client(timeout=httpx.Timeout(request_timeout, connect=10.0)) as client:
         for attempt in range(attempts):
             check_cancelled()
@@ -5309,7 +5343,8 @@ def _call_llm_with_tools(
             else:
                 loop_reserved = loop_budget.reserve_attempt(payload) if loop_budget else None
                 from app.services.runtime_limits import reserve_pool, record_pool_usage
-                pool_reservation = reserve_pool(target, payload, tokens=loop_reserved)
+                pool_reservation = reserve_pool(target, payload, tokens=loop_reserved if loop_budget else
+                    capacity['input_estimate']['estimated_prompt_tokens'])
                 reserved = material_budget.reserve(payload, outer=True, tokens=loop_reserved) if material_budget else None
             reuse_input_reservation = False
             request_options = {}
@@ -5341,22 +5376,43 @@ def _call_llm_with_tools(
                 # Admission above may have waited; a request that would start this late is not sent.
                 raise TimeoutError("llm_call_deadline")
             resp = None
-            started = time.monotonic()
             status_code: int | None = None
             workspace_reservation = reserve_workspace_trial_attempt(target, payload, f'{logical_call_id}:{attempt}')
             try:
                 if before_dispatch is not None:
                     before_dispatch()
-                resp = guarded_post(client,
-                    target.url, settings=settings, resolved=getattr(target, "resolved", None), api_base=getattr(target, "api_base", target.url),
-                    deadline=min(caller_deadlines, default=None), check_wait=check_cancelled if should_stop is not None else None,
-                    headers={"Authorization": f"Bearer {target.api_key}"} if target.api_key else {},
-                    json=payload,
-                    stream=bool(payload.get("stream")),
-                    **request_options,
-                )
-                status_code = getattr(resp, "status_code", None)
-                resp.raise_for_status()
+                while True:
+                    send_index += 1
+                    started = time.monotonic()
+                    status_code = None  # each send records only its own response status
+                    requeue_options = dict(
+                        wait_budget=quota_deadline - started, min_send_seconds=1.0, check_wait=check_cancelled,
+                        admission_deadline=quota_deadline, resend=any(requeues.values()),
+                    ) if requeue_codes else dict(check_wait=check_cancelled if should_stop is not None else None)
+                    try:
+                        resp = guarded_post(client,
+                            target.url, settings=settings, resolved=getattr(target, "resolved", None), api_base=getattr(target, "api_base", target.url),
+                            deadline=min(caller_deadlines, default=None),
+                            headers={"Authorization": f"Bearer {target.api_key}"} if target.api_key else {},
+                            json=payload,
+                            stream=bool(payload.get("stream")),
+                            **requeue_options,
+                            **request_options,
+                        )
+                        status_code = getattr(resp, "status_code", None)
+                        resp.raise_for_status()
+                        break
+                    except (ProviderQuotaExhausted, httpx.HTTPStatusError) as exc:
+                        if not (requeue_codes and requeue_after(
+                                exc, caller_deadlines=caller_deadlines, attempt_params=attempt_params)):
+                            if isinstance(exc, ProviderQuotaExhausted) and any(requeues.values()):
+                                exc.mark_waited()
+                            raise
+                        if resp is not None:
+                            resp.close()
+                            resp = None
+                # Stream idle time starts at the response headers, not before admission waits.
+                headers_received_at = time.monotonic()
                 if loop_budget:
                     loop_budget.input_sent(payload['messages'])
                 try:
@@ -5369,7 +5425,8 @@ def _call_llm_with_tools(
                             )
                         with closing(content_lines(resp, idle_seconds=idle_seconds,
                                                    tool_idle_seconds=tool_idle_seconds,
-                                                   started=started, metrics=stream_metrics, deadline=deadline)) as lines:
+                                                   started=headers_received_at, metrics=stream_metrics,
+                                                   deadline=deadline)) as lines:
                             if on_text_delta is not None:
                                 capture_options["on_text_delta"] = on_text_delta
                             parsed_response = _parse_stream_tool_response(
@@ -5385,7 +5442,7 @@ def _call_llm_with_tools(
                     record_chat_completion_attempt(
                         target,
                         logical_call_id=logical_call_id,
-                        retry_index=attempt,
+                        retry_index=send_index,
                         request_hash_value=req_hash,
                         status_code=status_code,
                         elapsed_ms=int((time.monotonic() - started) * 1000),
@@ -5414,7 +5471,7 @@ def _call_llm_with_tools(
                     record_chat_completion_attempt(
                         target,
                         logical_call_id=logical_call_id,
-                        retry_index=attempt,
+                        retry_index=send_index,
                         request_hash_value=req_hash,
                         status_code=status_code,
                         elapsed_ms=int((time.monotonic() - started) * 1000),
@@ -5430,7 +5487,7 @@ def _call_llm_with_tools(
                 record_chat_completion_attempt(
                     target,
                     logical_call_id=logical_call_id,
-                    retry_index=attempt,
+                    retry_index=send_index,
                     request_hash_value=req_hash,
                     status_code=status_code,
                     elapsed_ms=int((time.monotonic() - started) * 1000),
@@ -5459,7 +5516,7 @@ def _call_llm_with_tools(
                 record_chat_completion_attempt(
                     target,
                     logical_call_id=logical_call_id,
-                    retry_index=attempt,
+                    retry_index=send_index,
                     request_hash_value=req_hash,
                     status_code=status_code,
                     elapsed_ms=int((time.monotonic() - started) * 1000),
@@ -5475,34 +5532,39 @@ def _call_llm_with_tools(
                     backoff = max(0.2, settings.llm_retry_backoff_seconds) * float(attempt + 1)
                     time.sleep(min(backoff, 4.0))
             except ProviderQuotaExhausted as exc:
-                record_chat_completion_attempt(
-                    target, logical_call_id=logical_call_id, retry_index=attempt,
-                    request_hash_value=req_hash, status_code=exc.status_code,
-                    elapsed_ms=int((time.monotonic()-started)*1000), usage={},
-                    error=exc, generation_params=attempt_params,
-                )
+                # On the opt-in path the audit lists real sends only; an unsent circuit_open is not one.
+                if exc is not audited_rejection and not (requeue_codes and not exc.request_sent):
+                    record_chat_completion_attempt(
+                        target, logical_call_id=logical_call_id, retry_index=send_index,
+                        request_hash_value=req_hash, status_code=exc.status_code,
+                        elapsed_ms=int((time.monotonic()-started)*1000), usage={},
+                        error=exc, generation_params=attempt_params,
+                    )
                 raise
             except httpx.HTTPStatusError as exc:
                 status_code = exc.response.status_code
                 audit_error = exc
-                if patient_record_run_id and payload.get('response_format', {}).get('type') == 'json_schema':
-                    from app.llm.request_options import response_format_rejected
-                    if response_format_rejected(exc):
+                format_type = (payload.get('response_format') or {}).get('type')
+                if patient_record_run_id and format_type in {'json_schema', 'json_object'}:
+                    from app.llm.request_options import json_object_format_rejected, response_format_rejected
+                    rejected = json_object_format_rejected if format_type == 'json_object' else response_format_rejected
+                    if rejected(exc):
                         # This new compatibility branch must not persist a
                         # provider error body that may echo patient messages.
                         audit_error = httpx.HTTPStatusError('response_format_rejected', request=exc.request,
                             response=httpx.Response(status_code, request=exc.request))
-                record_chat_completion_attempt(
-                    target,
-                    logical_call_id=logical_call_id,
-                    retry_index=attempt,
-                    request_hash_value=req_hash,
-                    status_code=status_code,
-                    elapsed_ms=int((time.monotonic() - started) * 1000),
-                    usage={},
-                    error=audit_error,
-                    generation_params=attempt_params,
-                )
+                if exc is not audited_rejection:
+                    record_chat_completion_attempt(
+                        target,
+                        logical_call_id=logical_call_id,
+                        retry_index=send_index,
+                        request_hash_value=req_hash,
+                        status_code=status_code,
+                        elapsed_ms=int((time.monotonic() - started) * 1000),
+                        usage={},
+                        error=audit_error,
+                        generation_params=attempt_params,
+                    )
                 if exc.response.status_code >= 500:
                     last_error = exc
                     if attempt >= attempts - 1:

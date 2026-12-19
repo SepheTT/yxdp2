@@ -2407,8 +2407,14 @@ def revalidate_publication_excerpts(
     evidence_status_by_source_ref: dict[str, Any] | None = None,
     resolve_fn: Callable[..., Any] | None = None,
     fetch_fn: Callable[..., list[dict[str, Any]]] | None = None,
+    cited_version: bool = False,
 ) -> None:
-    """Re-read every exact unit immediately before the existing commit outlet."""
+    """Re-read every exact unit immediately before the existing commit outlet.
+
+    ``cited_version`` (showing an already committed answer's sources) reads the
+    version the units were cited from when a later activation superseded it;
+    the comparison is the same. Committing a new answer never passes it.
+    """
 
     medical_contract = context.get("medical_evidence_contract")
     supported_source_types = (
@@ -2435,6 +2441,7 @@ def revalidate_publication_excerpts(
         context=context,
         authorization_context=authorization_context,
         resolve_fn=resolve_fn,
+        cited_version=cited_version,
     )
     chunk_ids = [str(item.get("chunk_id") or "") for item in excerpts]
     rows = _load_rows_by_chunk_ids(

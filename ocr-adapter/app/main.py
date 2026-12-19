@@ -11,6 +11,7 @@ from typing import Any
 
 from fastapi import FastAPI, Header, HTTPException, Request
 from fastapi.responses import JSONResponse
+from starlette.concurrency import run_in_threadpool
 
 from app.backends.base import OcrBackendError
 from app.backends.glmocr_sdk import GlmocrSdkBackend
@@ -20,6 +21,11 @@ from app.backends.vllm import VllmBackend
 from app.backends.zhipu_cloud import ZhipuCloudBackend
 from app.config import AdapterConfigError, Settings, get_settings
 from app.models.schemas import LayoutParsingRequest
+from app.page_text_candidate import (
+    MAX_PNG_BYTES,
+    PageTextCandidateError,
+    recognize_page_text,
+)
 from app.timing import current_timing, utc_now
 from app.trace import parse_trace_context
 
@@ -35,6 +41,7 @@ async def lifespan(_app: FastAPI):
     logging.getLogger("httpx").setLevel(logging.WARNING)
     _app.state.mineru_slots = asyncio.Semaphore(settings.ocr_batch_concurrency)
     _app.state.ocr_inflight = 0
+    _app.state.page_text_slot = asyncio.Lock()
     yield
 
 
@@ -97,6 +104,52 @@ async def ready() -> dict[str, Any]:
         "provider": settings.ocr_backend,
         "configured": True,
     }
+
+
+@app.post("/internal/page-text-candidate")
+async def page_text_candidate(
+    request: Request,
+    red_channel: bool = False,
+    include_lines: bool = False,
+    authorization: str | None = Header(default=None),
+):
+    _require_internal_token(authorization, get_settings())
+    try:
+        media_type = request.headers.get("content-type", "").split(";", 1)[0].strip().lower()
+        if media_type != "image/png":
+            raise PageTextCandidateError("unsupported_media_type", 415)
+        content_length = request.headers.get("content-length")
+        if content_length is not None:
+            try:
+                declared_size = int(content_length)
+            except ValueError as exc:
+                raise PageTextCandidateError("invalid_content_length", 400) from exc
+            if declared_size < 0:
+                raise PageTextCandidateError("invalid_content_length", 400)
+            if declared_size > MAX_PNG_BYTES:
+                raise PageTextCandidateError("payload_too_large", 413)
+
+        slot = request.app.state.page_text_slot
+        if slot.locked():
+            raise PageTextCandidateError("busy")
+        async with slot:
+            png = bytearray()
+            try:
+                async with asyncio.timeout(15):
+                    async for chunk in request.stream():
+                        if len(png) + len(chunk) > MAX_PNG_BYTES:
+                            raise PageTextCandidateError("payload_too_large", 413)
+                        png.extend(chunk)
+            except TimeoutError as exc:
+                raise PageTextCandidateError("body_timeout", 408) from exc
+            if include_lines:
+                return await run_in_threadpool(recognize_page_text, bytes(png), red_channel, include_lines=True)
+            return await run_in_threadpool(recognize_page_text, bytes(png), red_channel)
+    except PageTextCandidateError as exc:
+        return JSONResponse(
+            status_code=exc.http_status,
+            content={"status": "incomplete", "reason": exc.reason},
+        )
 
 
 @app.post("/api/paas/v4/layout_parsing")

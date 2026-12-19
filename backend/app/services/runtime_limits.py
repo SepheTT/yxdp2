@@ -17,6 +17,7 @@ QWEN_CAPACITY = dict(accepted_input_tokens=191239, effective_input_tokens=100000
 ACTIVE_WORKFLOW_STEP = ContextVar('active_workflow_step', default=None)
 SINGLE_FILE_RUN_TOKEN_LIMIT = 260000
 STOP_LABELS = dict(input_cap='资料太多，超出一次能处理的量',
+    estimate_policy_drift='模型配置或模板已变化，请重新发起检查以冻结预算',
     findings_complete='已转为提交报告，检查覆盖范围仍需核对',
     tool_call_repeated='工具和参数连续重复，已停止继续读取',
     tool_call_incomplete='工具连续执行失败，已转为提交已保存结果',
@@ -77,9 +78,9 @@ def capacity_limits(target):
                 O=capacity['output_tokens'], capacity_source=capacity.get('source', 'registry'))
 
 
-def admit_target_payload(target, payload):
+def admit_target_payload(target, payload, *, material_budget=None):
     """Use the resolved target, never a name-based lookup or a different route."""
-    from app.services.material_blocks.run_budget import estimate_tokens
+    from app.services.material_blocks.run_budget import LEGACY_ESTIMATE, estimate_measurement, target_estimate_policy
     from app.services.tool_loop_budget import ACTIVE_TOOL_LOOP_BUDGET, ToolLoopBudgetExceeded
     loop = ACTIVE_TOOL_LOOP_BUDGET.get()
     limits = capacity_limits(target)
@@ -94,11 +95,32 @@ def admit_target_payload(target, payload):
     output = loop.max_output if loop else limits['O']
     if output:
         payload['max_tokens'] = min(payload.get('max_tokens') or output, output)
-    if (loop is not None or limits.get('enforce_input') or limits['capacity_source'] != 'unknown') and estimate_tokens(payload) > maximum:
+    policy = target_estimate_policy(target)
+    if (payload.get('enable_thinking') is not False
+            or payload.get('chat_template_kwargs') != {'enable_thinking': False}
+            or payload.keys() & {'chat_template', 'add_generation_prompt', 'continue_final_message'}):
+        policy = LEGACY_ESTIMATE
+    owner = loop if loop is not None else material_budget
+    if owner is not None:
+        frozen_policy = owner.estimate_policy
+    elif frozen is not None:
+        resolved = getattr(target, 'resolved', target)
+        frozen_policy = (frozen.get('estimate_policy', LEGACY_ESTIMATE)
+            if getattr(resolved, 'task_name', None) == 'patient_record_skill_run' else LEGACY_ESTIMATE)
+    else:
+        frozen_policy = policy
+    if ((frozen_policy != LEGACY_ESTIMATE and frozen_policy != policy)
+            or (material_budget is not None and material_budget.estimate_policy != frozen_policy)):
+        reason = 'estimate_policy_drift'
+        raise ToolLoopBudgetExceeded(reason, message=stop_label(reason))
+    policy = frozen_policy
+    measurement = estimate_measurement(payload, policy)
+    if (loop is not None or limits.get('enforce_input') or limits['capacity_source'] != 'unknown') and measurement['estimated_prompt_tokens'] > maximum:
         if loop is not None:
             loop.record_limit_hit('input_cap', payload=payload)
         raise ToolLoopBudgetExceeded('input_cap')
-    return {**limits, 'S':maximum, 'O':output, **(dict(C=loop.max_total_input,T=loop.max_seconds) if loop else {})}
+    return {**limits, 'S':maximum, 'O':output, 'input_estimate':measurement,
+        **(dict(C=loop.max_total_input,T=loop.max_seconds) if loop else {})}
 
 
 def target_run_limits(target):
@@ -158,13 +180,13 @@ def reserve_pool(target, payload, tokens=None):
     if loop is not None and loop.max_total_input is None:
         return None
     from app.core.database import get_conn, fetch_one, loads_json
-    from app.services.material_blocks.run_budget import estimate_tokens
+    from app.services.material_blocks.run_budget import estimate_tokens, target_estimate_policy
     from app.services.tool_loop_budget import ToolLoopBudgetExceeded
     source = getattr(target, 'source_context', None)
     run_id = source.get('general_run_id') if isinstance(source, dict) else None
     if not run_id:
         return None
-    tokens = estimate_tokens(payload) if tokens is None else tokens
+    tokens = estimate_tokens(payload, target_estimate_policy(target)) if tokens is None else tokens
     with get_conn() as conn:
         row = fetch_one(conn, '''SELECT p.run_id,p.options_json FROM general_runs r JOIN general_runs p
             ON p.run_id IN (r.run_id,r.parent_run_id)
@@ -525,9 +547,12 @@ def freeze_version(conn, version, *, record=False):
     if (declaration(version) or {}).get('adapter') == 'document-file':
         budget = single_file_limits(budget)
     resolved = getattr(target, 'resolved', target)
+    from app.services.material_blocks.run_budget import LEGACY_ESTIMATE, target_estimate_policy
+    thinking_mode = 'disabled' if record and not packet_v2 else getattr(target, 'qwen36_thinking_mode', None)
     budget.update(model_name=target.model_name if isinstance(target.model_name, str) else None,
         model_id=resolved.model_id if isinstance(getattr(resolved, 'model_id', None), str) else None,
-        config_version=resolved.config_version if type(getattr(resolved, 'config_version', None)) is int else None)
+        config_version=resolved.config_version if type(getattr(resolved, 'config_version', None)) is int else None,
+        estimate_policy=LEGACY_ESTIMATE if packet_v2 else target_estimate_policy(target, thinking_mode=thinking_mode))
     if packet_v2:
         from app.services.packet_v2_capacity import freeze_capacity
         capacity_contract = freeze_capacity(target, runtime)
@@ -673,7 +698,11 @@ def apply_budget(loop, frozen, *, objects=None):
         checks=frozen['checks'], objects=objects, concurrency=frozen['concurrency'])
     if objects is not None:
         budget = record_text_budget(budget, frozen)
+        budget.update({key: frozen[key] for key in ('model_name', 'model_id', 'config_version', 'estimate_policy')
+            if key in frozen})
     budget = cap_run_tokens(budget, frozen.get('C_cap'))
+    from app.services.material_blocks.run_budget import LEGACY_ESTIMATE
+    loop.estimate_policy = budget.get('estimate_policy', LEGACY_ESTIMATE)
     loop.max_input = budget['S']
     loop.max_output = budget['O']
     loop.total_token_budget = budget.get('cumulative_usage') == 'total_tokens'

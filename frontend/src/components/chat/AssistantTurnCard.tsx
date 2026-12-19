@@ -30,6 +30,7 @@ import {
 } from "@/lib/assistantTurnView";
 import { cn } from "@/lib/utils";
 import { MarkdownRenderer } from "./MarkdownRenderer";
+import type { KnowledgeSourceOwner } from "@/lib/knowledge-source-preview";
 import { GroundedCitationMarkdown } from "./GroundedCitationMarkdown";
 import type { KnowledgeGrounding } from "@/lib/knowledge-grounding";
 import { useSavedArtifacts } from "./useSavedArtifacts";
@@ -61,6 +62,7 @@ type AssistantTurnCardProps = {
   piExperience?: boolean;
   knowledgeGrounding?: KnowledgeGrounding | null;
   onSelectKnowledgeSource?: (sourceRef: string) => void;
+  sourceOwner?: KnowledgeSourceOwner | null;
 };
 
 const resultWarningCopy: Record<NonNullable<AssistantTurnView["warningSummary"]>["category"], string> = {
@@ -221,11 +223,13 @@ function TurnBodyBlock({
   showTitle,
   knowledgeGrounding,
   onSelectKnowledgeSource,
+  sourceOwner,
 }: {
   body: TurnBody;
   showTitle: boolean;
   knowledgeGrounding?: KnowledgeGrounding | null;
   onSelectKnowledgeSource?: (sourceRef: string) => void;
+  sourceOwner?: KnowledgeSourceOwner | null;
 }) {
   return (
     <div className={cn(showTitle && "rounded-xl border border-faint bg-background/55 px-3 py-3")}>
@@ -240,7 +244,7 @@ function TurnBodyBlock({
           <GroundedCitationMarkdown
             content={body.content}
             grounding={knowledgeGrounding}
-            onSelectSource={onSelectKnowledgeSource}
+            sourceOwner={sourceOwner} onSelectSource={onSelectKnowledgeSource}
           />
         ) : (
           <MarkdownRenderer
@@ -395,6 +399,7 @@ export function AssistantTurnCard({
   piExperience = false,
   knowledgeGrounding = null,
   onSelectKnowledgeSource,
+  sourceOwner,
 }: AssistantTurnCardProps) {
   const hasDetails = view.activityDetails.length > 0 || view.warningDetails.length > 0;
   const primaryContentKind = selection ? "selection_prompt" : view.primaryContent.kind;
@@ -475,7 +480,7 @@ export function AssistantTurnCard({
                 body={body}
                 showTitle={view.bodies.length > 1}
                 knowledgeGrounding={knowledgeGrounding}
-                onSelectKnowledgeSource={onSelectKnowledgeSource}
+                sourceOwner={sourceOwner} onSelectKnowledgeSource={onSelectKnowledgeSource}
               />
             ))}
           </div>

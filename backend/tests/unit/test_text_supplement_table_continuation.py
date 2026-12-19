@@ -28,7 +28,7 @@ from app.services.text_supplement_contract import (
     apply_operations,
     units_for_page,
 )
-from backend.tests.unit.test_document_table_continuation_projection import fixture, table
+from backend.tests.unit.test_document_table_continuation_projection import fixture, table, v3
 
 
 EXPORT = (Path(__file__).resolve().parents[1] /
@@ -40,7 +40,7 @@ def operations(sample):
             for op in json.loads(repair["repair_payload_json"])["operations"]]
 
 
-def rebuild(doc_id, sample, ir):
+def rebuild(doc_id, sample, ir, *, cleanup_policy="current"):
     """Same derived-field -> fresh v16 annotation -> v3 projection as ingest."""
     ir = rebuild_document_ir_derived_fields(copy.deepcopy(ir))
     annotation = build_document_structure_annotation(
@@ -54,6 +54,7 @@ def rebuild(doc_id, sample, ir):
         doc_title=metadata["doc_title"], doc_version=metadata["doc_version"],
         file_id=metadata["file_id"], figure_text_policy=FIGURE_TEXT_POLICY,
         table_page_safety=sample["before"]["bundle"]["table_page_safety"],
+        cleanup_policy=cleanup_policy,
     )
     validate_document_retrieval_projection_v3(
         projection, document_ir=ir, structure_annotation=annotation)
@@ -109,14 +110,38 @@ class RealSupplementTableContinuationTests(unittest.TestCase):
                 rebuild(doc_id, sample, base), rebuild(doc_id, sample, supplemented))
 
     def test_main_ordinary_rebuild_preserves_all_exported_table_windows(self):
+        # The frozen export predates formula search derivation. Its evidence
+        # and all windows stay exact, and only these three search texts change.
+        formula_changes = {
+            ("dsu_e2a467a3e833ea2e13163144f6f86efd", 1): ((r"V_{2}", "V₂"),),
+            ("dsu_65c16d9a9e083f07b510e9b4247c994b", 1): ((r"\geqslant", "≥"), (r"\%", "%")),
+            ("dsu_7454dc5f8136867b41c8eccd05bcd534", 1): (
+                (r"\mathrm{mg}", "mg"), (r"\mathrm{VKA}", "VKA"),
+                (r"\mathrm{mg / kg}", "mg / kg"), (r"\mathrm{IND}", "IND"),
+            ),
+        }
+        observed_changes = set()
         for doc_id, sample in self.samples.items():
             with self.subTest(document=doc_id):
                 ordinary = self.replays[doc_id][0][2]
                 expected = {chunk_key(c): (c["evidence_text"], c["search_text"])
                             for c in sample["before"]["chunks"] if ref(c).get("table_id")}
+                legacy = rebuild(doc_id, sample, sample["before"]["bundle"]["document_ir"],
+                                 cleanup_policy="legacy")[2]
+                self.assertEqual({chunk_key(c): (c["evidence_text"], c["search_text"])
+                                  for c in legacy["chunks"] if ref(c).get("table_id")}, expected)
+                for key in expected.keys() & formula_changes.keys():
+                    evidence, search = expected[key]
+                    original_search = search
+                    for raw, derived in formula_changes[key]:
+                        search = search.replace(raw, derived)
+                    self.assertNotEqual(search, original_search)
+                    expected[key] = (evidence, search)
+                    observed_changes.add(key)
                 actual = {chunk_key(c): (c["evidence_text"], c["search_text"])
                           for c in ordinary["chunks"] if ref(c).get("table_id")}
                 self.assertEqual(actual, expected)
+        self.assertEqual(observed_changes, formula_changes.keys())
 
     def test_repair_preserves_exported_continuation_evidence_and_search_bytes(self):
         for doc_id, sample in self.samples.items():
@@ -210,9 +235,9 @@ class RealSupplementTableContinuationTests(unittest.TestCase):
 
 
 class SupplementOrderingContractTests(unittest.TestCase):
-    def insert_after_first_table(self, ir):
+    def insert_after_first_table(self, ir, preceding=0):
         units = units_for_page(ir, 3)
-        first, second = units[:2]
+        first, second = units[preceding:preceding + 2]
         return {
             "base": {}, "page_no": 3, "operation_kind": "insert_missing_lines", "text": "原图正文",
             "anchor": {"relation": "after", "anchor_unit_id": first["unit_id"],
@@ -226,8 +251,32 @@ class SupplementOrderingContractTests(unittest.TestCase):
     def test_empty_operations_cannot_destroy_existing_continuation(self):
         ir = fixture()
         table(ir, "next", 6, 4, data=[("转速", "80")])
-        result = resolve_table_continuations(apply_operations(ir, []))
+        applied = apply_operations(ir, [])
+        self.assertEqual(applied, ir)
+        result = resolve_table_continuations(applied)
         self.assertEqual(result["tables"][1].get("_continuation_source_table_id"), "base")
+
+    def test_supplement_keeps_other_page_and_cross_page_table_positions(self):
+        ir = fixture()
+        cross_page = ir["tables"][0]
+        cross_page.update(page_no=3, page_numbers=[3, 4], page_order_index=58,
+                          page_order_index_by_page={3: 58, 4: 0})
+        table(ir, "next", 6, 3, data=[("转速", "80")]).update(page_order_index=59)
+        ir["blocks"] = [
+            {"block_id": f"body-{i}", "block_kind": "paragraph", "page_no": 3,
+             "page_order_index": i, "order_index": i, "text": "首页原文"}
+            for i in range(58)
+        ] + [
+            {"block_id": "empty", "block_kind": "paragraph", "page_no": 4,
+             "page_order_index": 55, "order_index": 121, "text": ""},
+            {"block_id": "next-page", "block_kind": "paragraph", "page_no": 4,
+             "page_order_index": 54, "order_index": 120, "text": "次页原文"},
+        ]
+        result = apply_operations(ir, [self.insert_after_first_table(ir, preceding=58)])
+        self.assertEqual([b for b in result["blocks"] if b["page_no"] == 4], ir["blocks"][-2:])
+        self.assertEqual(result["tables"][0], cross_page)
+        self.assertEqual(result["tables"][1]["page_order_index"], 59)
+        self.assertEqual([u["text"] for u in units_for_page(result, 3)[-3:]], ["", "原图正文", ""])
 
     def test_real_body_inserted_between_regions_still_blocks_continuation(self):
         ir = fixture()
@@ -237,6 +286,15 @@ class SupplementOrderingContractTests(unittest.TestCase):
         result = apply_operations(ir, [self.insert_after_first_table(ir)])
         self.assertEqual([t["order_index"] for t in result["tables"]], [5, 6])
         self.assertFalse(resolve_table_continuations(result)["tables"][1].get("_continuation_source_table_id"))
+
+    def test_table_text_projects_at_the_local_slot_on_the_edited_page(self):
+        ir = fixture()
+        ir["tables"][0].update(page_order_index_by_page={"3": 7}, footnote=["示例表注"])
+        table_chunks = [chunk for chunk in v3(ir, "page-slot")["chunks"]
+                        if chunk["source_ref"].get("table_id") == "base"]
+        self.assertEqual({chunk["chunk_kind"] for chunk in table_chunks},
+                         {"table_caption", "table_row", "table_footnote"})
+        self.assertTrue(all(chunk["page_order_index"] == 7 for chunk in table_chunks))
 
     def test_nonadjacent_table_ordinals_are_not_made_adjacent(self):
         ir = fixture()

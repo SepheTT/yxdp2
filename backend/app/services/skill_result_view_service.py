@@ -193,7 +193,8 @@ def _reader_summary_notes(view, report):
         normalized = _summary_compare_text(body, refs)
         if not normalized or normalized not in visible:
             supplements.append(note)
-    return {**view, 'notes': notes[:-len(summaries)], 'supplementary_notes': supplements}
+    return {**view, 'notes': notes[:-len(summaries)],
+            'supplementary_notes': list(dict.fromkeys([*(view.get('supplementary_notes') or []), *supplements]))}
 
 
 # Presentation only. Saved coverage, author fields and evidence checks are untouched.
@@ -639,6 +640,7 @@ SILENT_WARNINGS = {'tool_call_protocol_recovered', 'tool_loop_cumulative_input_c
                    # The host repaired these before checking; there is nothing for the reader to do.
                    'encounter_ref_filled_by_host', 'gaps_filled_by_host', 'wrapped_output_unwrapped',
                    'report_think_wrapper_removed', 'report_json_wrapper_removed', 'report_json_syntax_repaired',
+                   'source_ref_unwrapped',
                    # Dropped unknown report fields: audit only; content-bearing ones already add a gap.
                    'report_unknown_fields_dropped'}
 FILE_NOTICE = 'tool_runtime_file_operations_unavailable'
@@ -858,8 +860,9 @@ def author_view(author_result, edits=(), *, editable=False, run_id=None, version
     completion_label = (view.get('result_completion') or {}).get('label')
     return with_attention(dict(schema=VIEW_SCHEMA, source='author', kind=shape.kind, show=shape.show, state=state,
                 state_label=((completion_label or '未完成') if writing and state == 'not_checked' else STATE_LABEL.get(state, '')),
-                **({k: view[k] for k in ('record_writing', 'result_completion', 'writing_metrics') if k in view} if writing else {}),
+                **({k: view[k] for k in ('record_writing', 'result_completion', 'writing_metrics', 'name_list_coverage') if k in view} if writing else {}),
                 reasons=list(view.get('reasons') or []),
+                **({'supplementary_notes': list(view['supplementary_notes'])} if view.get('supplementary_notes') else {}),
                 notes=list(view.get('notes') or []), conclusion=conclusion, supplementary_sections=supplementary,
                 fields=fields, sections=sections, refs=refs, revision=view['revision'],
                 **({'table_rows': view['table_rows']} if view.get('table_rows') is not None else {}),

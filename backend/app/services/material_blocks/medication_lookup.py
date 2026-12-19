@@ -4,7 +4,7 @@ from copy import deepcopy
 import json
 import re
 from app.services.material_blocks.assembly import operational_failure
-from app.services.material_blocks.run_budget import BudgetExceeded, estimate_tokens
+from app.services.material_blocks.run_budget import CAL3_ESTIMATE, BudgetExceeded, input_fragment_chars
 
 # Not a tool argument: model calls cannot opt out of their search limit.
 HOST_MEDICATION_LOOKUP = ContextVar('host_medication_lookup', default=False)
@@ -119,8 +119,11 @@ def fit(packets, base_payload, budget, admitted=None):
             packet['payload']['label_applicability'] = notes
     selected = deepcopy(admitted) if admitted is not None else [{**p, 'payload': {**p['payload'], 'results': []}} for p in packets]
     def tokens():
-        return estimate_tokens({**base_payload, 'messages': base_payload['messages'] + [
-            {'role': 'user', 'content': json.dumps({'looked_up_guidelines': selected}, ensure_ascii=False)}]})
+        messages = [*base_payload['messages'],
+            {'role': 'user', 'content': json.dumps({'looked_up_guidelines': selected}, ensure_ascii=False)}]
+        payload = (budget.payload(messages, base_payload.get('tools', []), base_payload)
+                   if budget.estimate_policy == CAL3_ESTIMATE else {**base_payload, 'messages': messages})
+        return budget.estimate_tokens(payload)
     # Allocate a first-pass share to every drug, with exact prefix delivery at
     # sentence boundaries. The original retrieval receipt is unchanged.
     for target, source in zip(selected, packets) if admitted is None else ():
@@ -133,7 +136,7 @@ def fit(packets, base_payload, budget, admitted=None):
         for target in selected:
             target['payload']['results'] = []
     active = sum(bool(p['payload']['results']) for p in packets)
-    share_chars = int(available * 2 / max(1, active))
+    share_chars = input_fragment_chars(available, budget.estimate_policy) // max(1, active)
     candidates = deepcopy(packets)
     deferred = [[] for _ in candidates]
     primary = PRIMARY

@@ -211,6 +211,7 @@ function changeText(row: WorkspaceComparisonRow) {
 }
 
 function comparisonText(row: WorkspaceComparisonRow) {
+  if (!row.runs.length && listGap(row)) return "名单有项目要核对";
   if (!row.runs.length) return row.no_complete_result ? "新版在这份材料上没有完整结果" : "等待再跑一次";
   if (row.pairing_changed && !row.before?.result) return "改前结果没有可对应的项";
   const missing = row.pairing_changed || [...row.runs, ...row.other_runs].some(run => !run.result);
@@ -277,6 +278,12 @@ function ComparisonItem({ row, onChoose, disabled }: {
       <p className="text-muted-foreground">{changeText(row)}</p>
     </header>
     {showExecutionReason && <p>{reasonLabels.execution}</p>}
+    {row.name_list_gaps?.map(gap => <div key={gap.trial_number} role="note" className="space-y-1">
+      {gap.uncovered.length > 0 && <p>{`${trialLabel(gap)}：名单里的${gap.uncovered.join("、")}在病历中查到了，`
+        + `但「${gap.section_title}」里未能按编号确认逐项评价，请人工核对这一节是否写到。`}</p>}
+      {gap.undelivered.length > 0 && <p>{`${trialLabel(gap)}：名单里的${gap.undelivered.join("、")}在病历中查到了，`
+        + `但相关原文没有送到「${gap.section_title}」的写作材料里，请人工核对。`}</p>}
+    </div>)}
     {onChoose && row.choice_reset && <p role="note">{resetLabels[row.choice_reset]}</p>}
     {hasFeedback && !choosing && <p className="font-medium">{authorChoiceText[choice]}</p>}
     {hasFeedback && <ul className="space-y-2">
@@ -296,7 +303,8 @@ function ComparisonItem({ row, onChoose, disabled }: {
       </li>)}
     </ul>}
     <div className={row.runs.length > 1 ? "grid grid-cols-3 gap-3" : "grid grid-cols-2 gap-3"}>
-      {row.before && <ComparisonColumn trial={row.before} title="改前" includeRowSources={includeRowSources}
+      {row.before && <ComparisonColumn trial={row.before} title={!row.runs.length && listGap(row) ? "这次试跑" : "改前"}
+        includeRowSources={includeRowSources}
         feedbackUnits={row.feedback.flatMap(entry => entry.unit_id && entry.run_id === row.before?.run_id ? [entry.unit_id] : [])} />}
       {row.runs.map((run, index) => <ComparisonColumn key={run.run_id} trial={run}
         includeRowSources={includeRowSources} title={run.trial_purpose === "repeat" || index > 0 ? "同份复跑" : "新版本次"} />)}
@@ -322,13 +330,22 @@ function ComparisonItem({ row, onChoose, disabled }: {
   </article>;
 }
 
+// Name-list gaps stay in view: they are what the administrator must check, not mere changes.
+function listGap(row: WorkspaceComparisonRow) {
+  return row.feedback.length === 0 && row.review_reasons.includes("name_list");
+}
+
 export function ReviewChecklist({ items, title = "交给管理员时要看的地方" }: { items: WorkspaceComparisonRow[]; title?: string }) {
   const feedback = items.filter(row => row.feedback.length > 0);
-  const other = items.filter(row => row.feedback.length === 0);
+  const listGaps = items.filter(listGap);
+  const other = items.filter(row => row.feedback.length === 0 && !listGap(row));
   return <section className="space-y-3" aria-label={title}>
     <h3 className="font-medium">{title}</h3>
     {feedback.length > 0 && <section className="space-y-2" aria-label="作者要核对或先不定">
       {feedback.map(row => <ComparisonItem key={row.key} row={row} />)}
+    </section>}
+    {listGaps.length > 0 && <section className="space-y-2" aria-label="名单逐项评价要核对">
+      {listGaps.map(row => <ComparisonItem key={row.key} row={row} />)}
     </section>}
     {other.length > 0 && <details className="space-y-2">
       <summary>其他有变化的项目（{other.length} 项）</summary>
@@ -344,7 +361,8 @@ export function ReviewSummary({ loop, message, checklist, onChoose, onRepeat, su
   onChoose?: (value: WorkspaceRecheckChoice) => void; onRepeat?: () => void;
 }) {
   const targets = loop.recheck_rows.filter(row => row.feedback.length > 0);
-  const other = loop.recheck_rows.filter(row => row.feedback.length === 0);
+  const listGaps = loop.recheck_rows.filter(listGap);
+  const other = loop.recheck_rows.filter(row => row.feedback.length === 0 && !listGap(row));
   return <Card className="space-y-3 p-5">
     <h2 className="text-lg font-semibold">这一版的情况</h2>
     <p role="status">{message || loop.next_step}</p>
@@ -355,6 +373,9 @@ export function ReviewSummary({ loop, message, checklist, onChoose, onRepeat, su
         <h3 className="font-medium">你反馈的项目</h3>
         {targets.map(row => <ComparisonItem key={row.key} row={row} onChoose={onChoose} disabled={disabled} />)}
         {submit}
+      </section>}
+      {listGaps.length > 0 && <section className="space-y-2" aria-label="名单逐项评价要核对">
+        {listGaps.map(row => <ComparisonItem key={row.key} row={row} onChoose={onChoose} disabled={disabled} />)}
       </section>}
       {other.length > 0 && <details className="space-y-2">
         <summary>其他有变化的项目（{other.length} 项）</summary>

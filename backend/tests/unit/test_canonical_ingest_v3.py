@@ -10,6 +10,7 @@ from unittest.mock import MagicMock, patch
 from app.services import canonical_ingest_service as canonical
 from app.services import document_ingest_contract as contract
 from app.services import document_parse_orchestrator_service as orchestrator
+from app.services import document_structure_repair_service as structure_repair
 from app.services.document_distillation_scope import canonical_hash, sha256_uri
 from app.services.document_retrieval_projection_service import (
     build_document_retrieval_projection_v3,
@@ -521,6 +522,39 @@ class CanonicalV3StagingTests(unittest.TestCase):
                 )
         self.assertEqual(caught.exception.code, "three_way_mismatch")
 
+    def test_three_way_active_requires_literal_verified_local_and_searchable_pg(self):
+        projection = _projection()
+        local = [
+            _identity_row(chunk, local=True) | {"evidence_text": chunk["evidence_text"], "projection_status": "verified"}
+            for chunk in projection["chunks"]
+        ]
+        pg = [_identity_row(chunk) | {"is_searchable": True} for chunk in projection["chunks"]]
+        settings = SimpleNamespace(vector_backend="pg", qdrant_url="")
+        params = dict(doc_id="doc-1", parse_run_id="prun-1", projection=projection, write_token="pwt-1")
+
+        with patch.object(canonical, "fetch_all", return_value=local) as fetch_local, patch(
+            "app.retrieval.pg_fts.list_retrieval_chunk_identities_by_run", return_value=pg
+        ), patch("app.core.config.get_settings", return_value=settings):
+            canonical._verify_three_way_v3(object(), **params, require_active_evidence=True)
+            self.assertIn(", evidence_text, projection_status", fetch_local.call_args.args[1])
+            with patch.dict(pg[0], {"is_searchable": False}):
+                canonical._verify_three_way_v3(object(), **params, require_verified_local=True)
+            with patch.dict(local[0], {"projection_status": "staged"}):
+                with self.assertRaises(canonical.CanonicalIngestError) as caught:
+                    canonical._verify_three_way_v3(object(), **params, require_verified_local=True)
+                self.assertEqual(caught.exception.code, "rollback_target_unavailable")
+            for row, field, invalid in (
+                (local[0], "evidence_text", "Different text with the same stored hash"),
+                (local[0], "projection_status", "staged"),
+                (pg[0], "is_searchable", False),
+            ):
+                with self.subTest(field=field), patch.dict(row, {field: invalid}):
+                    canonical._verify_three_way_v3(object(), **params)
+                    self.assertNotIn(", evidence_text, projection_status", fetch_local.call_args.args[1])
+                    with self.assertRaises(canonical.CanonicalIngestError) as caught:
+                        canonical._verify_three_way_v3(object(), **params, require_active_evidence=True)
+                    self.assertEqual(caught.exception.code, "active_evidence_mismatch")
+
     def test_projection_payload_uses_canonical_tier_without_lifecycle_identity(self):
         payloads = canonical._retrieval_payloads_v3(_projection(), write_token="pwt-1")
         self.assertTrue(payloads)
@@ -555,6 +589,153 @@ class CanonicalV3StagingTests(unittest.TestCase):
             canonical._projection_content_signature(first),
             canonical._projection_content_signature(second),
         )
+
+
+class TextSupplementParseIdentityTests(unittest.TestCase):
+    def setUp(self):
+        self.document = {
+            "doc_id": "doc",
+            "source_file_id": "file",
+            "file_sha256": "sha256:pdf",
+            "active_parse_run_id": "base-run",
+        }
+        self.repair = {
+            "repair_kind": "text_supplement",
+            "source_document_id": "doc",
+            "source_file_id": "file",
+            "source_file_sha256": "sha256:pdf",
+            "base_parse_run_id": "base-run",
+            "base_document_ir_hash": "sha256:confirmed-ir",
+            "raw_artifact_hash": "sha256:confirmed-raw",
+            "repair_hash": "sha256:confirmed-operations",
+        }
+        self.frozen_policy = {
+            "effective_strategy": "mineru_table_first",
+            "policy_mode": "external_authorized",
+            "adapter": {"endpoint": "source"},
+            "external_transmission_authorized": True,
+        }
+        self.root_identity = self.fact_identity(self.frozen_policy)
+        self.base_run = {
+            "parse_fact_identity_hash": self.root_identity,
+            "parse_policy_snapshot_json": json.dumps(self.frozen_policy),
+            "parse_strategy": "mineru_table_first",
+            "source_file_id": "file",
+            "source_file_sha256": "sha256:pdf",
+            "parser_backend": "mineru",
+        }
+
+    def fact_identity(self, policy):
+        return contract.parse_fact_identity_hash(
+            source_file_sha256=self.document["file_sha256"],
+            effective_parse_strategy=policy["effective_strategy"],
+            parse_policy_snapshot=policy,
+        )
+
+    def resolve(self, current_policy, *, verify_artifacts=False):
+        self.resolved = {
+            "snapshot": current_policy,
+            "effective_strategy": current_policy["effective_strategy"],
+            "warning_codes": [],
+        }
+        bundle = {
+            "manifest": {},
+            "source_packet": {},
+            "document_ir": {"ir_hash": "sha256:repaired"},
+            "structural_packet": {},
+            "structure_map": {},
+            "raw_ocr_payload": {},
+            "coverage_ledger": {},
+        }
+        with (
+            patch.object(canonical, "fetch_one", side_effect=[self.repair, self.base_run]),
+            patch.object(canonical, "execute") as self.db_write,
+            patch.object(canonical.requests, "record_incremental_request_identity"),
+            patch.object(canonical.requests, "record_stage"),
+            patch.object(canonical, "_parse_source") as parse_source,
+            patch.object(canonical.ir_repo, "persist_document_ir", return_value={"artifact_paths": {}}) as self.persist,
+            patch.object(
+                structure_repair, "build_repaired_ir_bundle", return_value=bundle,
+                side_effect=structure_repair.build_repaired_ir_bundle if verify_artifacts else None,
+            ),
+            patch.object(orchestrator, "persist_document_ir_rows"),
+        ):
+            result = canonical._resolve_parse_run(
+                MagicMock(),
+                claimed={
+                    "request_id": "request",
+                    "structure_repair_id": "repair",
+                    "expected_old_active_parse_run_id": "base-run",
+                },
+                document=self.document,
+                operation=contract.OPERATION_STRUCTURE_REPAIR,
+                identity_hash="sha256:current-input",
+                parse_fact_identity_hash=self.fact_identity(current_policy),
+                resolved_policy=self.resolved,
+                source_path=Path("/tmp/source.pdf"),
+                owner_token="owner",
+                lease_epoch=1,
+                write_token="token",
+                heartbeat=MagicMock(),
+            )
+            parse_source.assert_not_called()
+        return result
+
+    def imported_target_policy(self):
+        return {
+            **self.frozen_policy,
+            "policy_mode": "local_trusted",
+            "adapter": {"endpoint": "target"},
+        }
+
+    def test_imported_baseline_uses_frozen_ocr_policy(self):
+        target_policy = self.imported_target_policy()
+        self.assertNotEqual(self.fact_identity(target_policy), self.root_identity)
+        _, _, reused, _ = self.resolve(target_policy)
+        self.assertFalse(reused)
+        self.assertEqual(self.resolved["snapshot"], self.frozen_policy)
+        inserted = self.db_write.call_args_list[0].args[2]
+        self.assertEqual(json.loads(inserted[7]), self.frozen_policy)
+        self.assertEqual(inserted[11], "mineru,manual_structure_repair")
+        self.persist.assert_called_once()
+
+    def test_second_supplement_in_same_environment_uses_root_identity(self):
+        self.base_run.update(
+            parse_fact_identity_hash=contract.structure_repair_parse_fact_identity_hash(
+                base_parse_fact_identity_hash=self.root_identity, repair_hash="sha256:first-repair",
+            ),
+            base_parse_fact_identity_hash=self.root_identity,
+        )
+        _, _, _, result_identity = self.resolve(self.frozen_policy)
+        inserted = self.db_write.call_args_list[0].args[2]
+        self.assertEqual(inserted[6], self.root_identity)
+        self.assertEqual(result_identity, contract.structure_repair_parse_fact_identity_hash(
+            base_parse_fact_identity_hash=self.root_identity, repair_hash=self.repair["repair_hash"],
+        ))
+
+    def test_drifted_baseline_artifacts_still_fail(self):
+        approved = {"document_ir": {"ir_hash": "sha256:confirmed-ir"}, "raw_artifact_hash": "sha256:confirmed-raw"}
+        for drift in ({"document_ir": {"ir_hash": "sha256:new-ir"}}, {"raw_artifact_hash": "sha256:new-raw"}):
+            with (
+                self.subTest(drift=drift),
+                patch.object(structure_repair, "fetch_one", return_value=self.repair),
+                patch.object(structure_repair, "load_document_ir", return_value={**approved, **drift}),
+                self.assertRaisesRegex(canonical.CanonicalIngestError, "structure_repair_stale_artifact"),
+            ):
+                self.resolve(self.imported_target_policy(), verify_artifacts=True)
+            self.persist.assert_not_called()
+
+    def test_changed_frozen_policy_still_fails_identity_check(self):
+        self.base_run["parse_policy_snapshot_json"] = json.dumps(self.imported_target_policy())
+        with self.assertRaisesRegex(canonical.CanonicalIngestError, "structure_repair_stale_identity"):
+            self.resolve(self.frozen_policy)
+        self.db_write.assert_not_called()
+
+    def test_table_repair_still_checks_current_policy(self):
+        self.repair["repair_kind"] = "table"
+        with self.assertRaisesRegex(canonical.CanonicalIngestError, "structure_repair_stale_identity"):
+            self.resolve(self.imported_target_policy())
+        self.db_write.assert_not_called()
 
 
 class CanonicalV3ActivationTests(unittest.TestCase):

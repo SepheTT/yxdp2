@@ -12,7 +12,7 @@ from fastapi import APIRouter, Depends, HTTPException, Header, Query, Request
 from fastapi.responses import FileResponse, JSONResponse, Response, StreamingResponse
 from pydantic import BaseModel, Field
 
-from app.api.deps import get_db, require_role
+from app.api.deps import get_current_user_short, get_db, require_role
 from app.api.v1.general_tasks import _resolve_knowledge_source
 from app.services.skill_run_service import resolve_run_version
 from app.core.config import get_settings
@@ -944,6 +944,7 @@ def download_general_skill_run_knowledge_source_endpoint(
         headers={
             "Cache-Control": "private, no-cache",
             "ETag": resolved.etag,
+            "X-Source-File-Sha256": str(resolved.file_sha256 or "").removeprefix("sha256:"),
             "Content-Disposition": _build_download_disposition(resolved.original_name),
         },
     )
@@ -957,6 +958,22 @@ def download_general_skill_run_knowledge_source_endpoint(
 
 
 
+
+
+@router.get("/{run_id}/knowledge-sources/{source_ref}/citation-location", dependencies=[Depends(_require_general_engine)])
+def get_run_citation_location(run_id: str, source_ref: str,
+                              current_user: CurrentUser = Depends(get_current_user_short), geometry_only: bool = False):
+    from app.api.deps import ROLE_HIERARCHY
+    from app.core.database import get_conn
+    from app.services.citation_location_service import prepare_for_view, citation_location
+
+    if ROLE_HIERARCHY.get(current_user.role, -1) < ROLE_HIERARCHY["viewer"]:
+        raise HTTPException(403, "requires viewer role")
+    with get_conn() as conn:
+        resolved = _resolve_knowledge_source(conn, run_id=run_id, source_ref=source_ref, current_user=current_user)
+        citation = prepare_for_view(conn, resolved.citation_pointer or {}, current_user, resolved=resolved)
+        conn.rollback()
+    return citation_location(citation, geometry_only=geometry_only)
 
 
 @router.get("/{run_id}/supplement-sources/{source_ref}")

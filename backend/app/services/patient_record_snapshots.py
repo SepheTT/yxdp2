@@ -409,6 +409,24 @@ def writing_source_options():
         dict(id=code, label=label) for code, label in _WRITING_BASE_ORDERS.values()]
 
 
+# Row categories an author may list by date, as "data_source:data_type" ids of the
+# description's structured rows. Only display words live here; the first batch
+# opens these three, more open by adding a label (the selection core is generic).
+_WRITING_SLICE_LABELS = {
+    'LONGTERM_ORDER:MEDICATION': '长期医嘱里的用药',
+    'TEMPORARY_ORDER:MEDICATION': '临时医嘱里的用药',
+    'LONGTERM_ORDER:V_MEDICATION': '每日用药执行记录',
+}
+
+
+def writing_slice_source_options():
+    """Structured-row categories (``data_source:data_type``) open for author date slices."""
+    value = json.loads((Path(__file__).resolve().parents[1] / 'assets' / 'record_source_description.json').read_text())
+    described = {f'{source}:{entry["data_type"]}' for entry in value['entries']
+        if entry['representation'] == 'structured_row' for source in entry['data_sources']}
+    return [dict(id=key, label=label) for key, label in _WRITING_SLICE_LABELS.items() if key in described]
+
+
 def writing_unit_source_selectors(manifest):
     """Use the description provenance and per-unit mappings verified by full_read."""
     proof = manifest.get('source_proof') or {}

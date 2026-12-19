@@ -92,6 +92,40 @@ class GeneralInstallUnitTests(unittest.TestCase):
                 service._check_general_upgrade(None, {'source_environment_key':'source'}, {'source_identity':source}, fixture(), None)
 
 
+class PackageConfigurationConflictTests(unittest.TestCase):
+    """Pure comparison between skill.pkg.json and the exported version row."""
+    META={'declared_patterns':[],'detected_patterns':['reviewer'],'detected_at':'2026-12-12'}
+
+    def check(self, package, version):
+        return service._package_configuration_conflict(package, version)
+
+    def test_host_skill_meta_ignored_without_decision_rules(self):
+        schema={'result_contract':'check_items/v1'}
+        self.assertIsNone(self.check({'output_schema':schema},{'output_schema':dict(schema,skill_meta=self.META)}))
+
+    def test_native_json_default_against_deep_agent_bundle_allowed(self):
+        self.assertIsNone(self.check({'pack_format':'deep_agent_bundle'},{'pack_format':'native_json'}))
+
+    def test_real_conflicts_still_reported(self):
+        schema={'result_contract':'check_items/v1'}
+        cases=[
+            ({'output_schema':dict(schema,skill_meta={'declared_patterns':[]})},{'output_schema':dict(schema,skill_meta=self.META)},'output_schema'),
+            ({'output_schema':schema},{'output_schema':dict(schema,skill_meta=dict(self.META,declared_patterns=['reviewer']))},'output_schema'),
+            ({'output_schema':schema},{'output_schema':{'result_contract':'other','skill_meta':self.META}},'output_schema'),
+            ({'pack_format':'general_workflow_v2'},{'pack_format':'native_json'},'pack_format'),
+            ({'pack_format':'unknown_format'},{'pack_format':'native_json'},'pack_format'),
+            ({'pack_format':'deep_agent_bundle'},{'pack_format':'prompt_md'},'pack_format'),
+            ({'pack_format':'native_json'},{'pack_format':'deep_agent_bundle'},'pack_format'),
+            ({'runtime_mode':'default'},{'runtime_mode':'deep_agent'},'runtime_mode'),
+        ]
+        for package,version,key in cases:
+            with self.subTest(package=package):
+                self.assertEqual(self.check(package,version),key)
+
+    def test_keys_absent_from_version_are_not_compared(self):
+        self.assertIsNone(self.check({'bundle_only':'x'},{'runtime_mode':'deep_agent'}))
+
+
 class GeneralInstallPGTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
@@ -547,6 +581,68 @@ class GeneralInstallPGTests(unittest.TestCase):
         dep=self.upload();self.preflight(dep);result=self.install(dep)
         self.assertEqual(result['status'],'install_failed');self.assertEqual(result['error_code'],'general_skill_package_configuration_conflict')
         self.assertFalse(result['items'][0]['target_refs'])
+
+    def install_with_package_config(self, package_config, version_updates=None):
+        # Patch the exported version row directly: that row is what install compares.
+        self.payload=self.make_payload(deep=True);self.payload['version'].update(deepcopy(version_updates or {}))
+        self.bundle={'SKILL.md':b'---\nname: fixture\nexecution_profile: general_flexible\nruntime_mode: deep_agent\n---\n\nOriginal content.',
+                     'skill.pkg.json':canonical_json_bytes(package_config(self.payload['version']))}
+        packages=fetch_one(self.conn,'SELECT count(*) AS n FROM skill_packages')['n']
+        dep=self.upload();pre=self.preflight(dep);self.assertEqual(pre['status'],'preflight_passed',pre)
+        return self.install(dep),packages
+
+    def assert_package_conflict(self, result, packages, key):
+        self.assertEqual(result['status'],'install_failed',result)
+        self.assertEqual(result['error_code'],'general_skill_package_configuration_conflict')
+        self.assertEqual(result['error_detail'],key)
+        self.assertFalse(result['items'][0]['target_refs'])
+        self.assertEqual(fetch_one(self.conn,'SELECT count(*) AS n FROM skill_packages')['n'],packages)
+        self.assertIsNone(fetch_one(self.conn,'SELECT skill_id FROM skills WHERE skill_code=%s',(self.payload['skill']['skill_code'],)))
+
+    def test_package_config_host_skill_meta_and_default_pack_format_install(self):
+        meta={'declared_patterns':[],'detected_patterns':['reviewer'],'detected_at':'2026-12-12'}
+        schema={'result_contract':{'checks':['A','B']}}
+        result,_=self.install_with_package_config(
+            lambda v:{'pack_format':'deep_agent_bundle','runtime_mode':v['runtime_mode'],'execution_protocol':v['execution_protocol'],'output_schema':schema},
+            version_updates={'output_schema':dict(schema,skill_meta=meta)})
+        self.assertEqual(self.payload['version']['pack_format'],'native_json')
+        self.assertEqual(result['status'],'validation_required',result)
+        refs=result['items'][0]['target_refs']
+        row=fetch_one(self.conn,"""SELECT v.pack_format,v.output_schema_json,p.pack_format AS package_format FROM skill_versions v
+            JOIN skill_packages p ON p.package_id=v.package_id WHERE v.skill_version_id=%s""",(refs['skill_version_id'],))
+        self.assertEqual(row['pack_format'],'native_json');self.assertEqual(row['package_format'],'deep_agent_bundle')
+        self.assertIn('skill_meta',json.loads(row['output_schema_json']))
+
+    CONFLICT_META={'declared_patterns':[],'detected_patterns':['reviewer']}
+    CONFLICT_SCHEMA={'result_contract':{'checks':['A','B']}}
+
+    def check_real_conflict(self, package_config, updates, key):
+        result,packages=self.install_with_package_config(package_config,updates)
+        self.assert_package_conflict(result,packages,key)
+
+    def test_package_conflict_native_json_vs_general_workflow_v2(self):
+        self.check_real_conflict(lambda v:{'pack_format':'general_workflow_v2'},None,'pack_format')
+
+    def test_package_conflict_native_json_vs_unknown_format(self):
+        self.check_real_conflict(lambda v:{'pack_format':'mystery_format'},None,'pack_format')
+
+    def test_package_conflict_explicit_formats_differ(self):
+        self.check_real_conflict(lambda v:{'pack_format':'deep_agent_bundle'},{'pack_format':'prompt_md'},'pack_format')
+
+    def test_package_conflict_package_declares_other_skill_meta(self):
+        schema,meta=self.CONFLICT_SCHEMA,self.CONFLICT_META
+        self.check_real_conflict(lambda v:{'output_schema':dict(schema,skill_meta={'declared_patterns':[]})},{'output_schema':dict(schema,skill_meta=meta)},'output_schema')
+
+    def test_package_conflict_declared_patterns_not_empty(self):
+        schema,meta=self.CONFLICT_SCHEMA,self.CONFLICT_META
+        self.check_real_conflict(lambda v:{'output_schema':schema},{'output_schema':dict(schema,skill_meta=dict(meta,declared_patterns=['reviewer']))},'output_schema')
+
+    def test_package_conflict_other_output_schema_key(self):
+        schema,meta=self.CONFLICT_SCHEMA,self.CONFLICT_META
+        self.check_real_conflict(lambda v:{'output_schema':dict(schema,result_contract={'checks':['C']})},{'output_schema':dict(schema,skill_meta=meta)},'output_schema')
+
+    def test_package_conflict_runtime_mode(self):
+        self.check_real_conflict(lambda v:{'runtime_mode':'default'},None,'runtime_mode')
 
     def managed_baseline(self, result):
         """Synthetic prior activation fixture only, never invokes publish/runtime."""

@@ -10,7 +10,6 @@ import time
 from app.core.database import fetch_one
 from app.llm.provider_quota import disable_wait
 from app.services.tool_loop_budget import ToolLoopBudget, ToolLoopBudgetExceeded
-from app.services.material_blocks.run_budget import estimate_tokens
 
 CONCURRENCY = 4
 FIXED_INPUT_LIMIT = 300_000
@@ -116,7 +115,7 @@ class PacketBudget(ToolLoopBudget):
         if self.packet_v2_snapshot is not None:
             from app.services.packet_v2_capacity import validate_count
             validate_count(self.packet_v2_snapshot, payload['messages'], self.packet_count_receipt)
-        elif estimate_tokens(payload) > self.max_input:
+        elif self.estimate_tokens(payload) > self.max_input:
             raise ToolLoopBudgetExceeded('input_cap')
         if self.max_attempts is not None and self.attempts >= self.max_attempts:
             raise ToolLoopBudgetExceeded('model_attempt_cap')

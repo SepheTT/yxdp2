@@ -643,8 +643,9 @@ def confirm_form_shape(conn, *, form_draft_id, expected_revision, shape, user_id
     from app.services.authoring_writing import require_writing_form
     form = type(form).model_validate({**form.model_dump(), 'author_shape': shape.model_dump()})
     require_writing_form(form, require_confirmation=False)
+    from app.schemas.authoring_writing import writing_confirmation_inputs
     receipt = ShapeConfirmation(shape_hash=shape_hash(shape), output_hash=output_hash(form.output, form.batch_report,
-        writing_source_priorities=form.writing_section_source_priorities))
+        **writing_confirmation_inputs(form)))
     confirmed = form.model_copy(update=dict(author_shape_confirmation=receipt))
     return forms.update_form(conn, form_draft_id=form_draft_id, expected_revision=expected_revision, form=confirmed,
                              user_id=user_id, is_admin=is_admin, _shape_confirmation=receipt, _workspace=_workspace)

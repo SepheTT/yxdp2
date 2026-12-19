@@ -46,8 +46,11 @@ let failDocumentRead = false;
 let libraryPickerFilters: {authoringBindableOnly?: boolean} | undefined;
 let rejectMaterial: TestApiRequestError | undefined;
 let rejectRequirements: TestApiRequestError | undefined;
+let rejectStart: Error | undefined;
 let beforeIdentify: (() => Promise<void>) | undefined;
 let unsupportedQuestion: string | undefined;
+let identifyRunQuestions: unknown[] | undefined;
+let extraEditTargets: any[] = [];
 const selectedEncounters = ["A", "B"].map(suffix => ({
   encounter_id: "synthetic-" + suffix, default_readable_version_id: "version-" + suffix, default_run_ready: true,
   identifier_summary: [{identifier_type: "medical_record_no", raw_value: "合成" + suffix}],
@@ -118,7 +121,7 @@ mock("@/lib/api", {
     if (request.action === "self_edit_options") {
       const steps = saved.workspace.adapter_key === "fixed-workflow";
       return { draft: saved, result: [{ key: steps ? "step-2" : "purpose", label: steps ? "第2步" : "工作要求",
-        anchors: [{ id: "original", text: steps ? "用短句交付。" : "合成要求。" }] }] };
+        anchors: [{ id: "original", text: steps ? "用短句交付。" : "合成要求。" }] }, ...extraEditTargets] };
     }
     if (request.action === "identify") {
       if (beforeIdentify) await beforeIdentify();
@@ -241,7 +244,7 @@ mock("@/lib/api", {
     }
     saved = { ...saved, workspace: { ...saved.workspace,
       adapter_key: writing ? "record-writing" : checking ? "record-checking" : null,
-      adapter_view: writing ? { sections } : checking ? {groups: [], file_ids: saved.form.basis_file_ids,
+      adapter_view: writing ? { sections, ...(identifyRunQuestions && {run_questions: identifyRunQuestions}) } : checking ? {groups: [], file_ids: saved.form.basis_file_ids,
         references: saved.form.basis_file_ids.map((file_id: string) => ({file_id, name: file_id})),
         output_sample_count: saved.form.assets.length} : undefined,
       identification: writing || checking ? undefined : { question: suggestion.batch_plan || suggestion.multi_step
@@ -253,6 +256,10 @@ mock("@/lib/api", {
   },
   updateAuthoringWorkspace: async (_: string, request: any) => {
     requests.push(request);
+    if (request.shape?.sections?.some((section: any) => section.source_quotes.includes("自己改写的话。"))) {
+      throw new TestApiRequestError("conflict", "workspace_section_quote_changed", 409,
+        {code: "workspace_section_quote_changed", section: "第一部分"});
+    }
     const { recheck_choice } = request;
     if (recheck_choice) {
       const loop = saved.workspace.review_loop as WorkspaceReviewLoop;
@@ -310,6 +317,7 @@ mock("@/lib/api", {
   },
   startAuthoringWorkspaceRun: async (_: string, request: any) => {
     requests.push(request);
+    if (rejectStart) throw rejectStart;
     const prior = saved.workspace.current;
     if (saved.workspace.adapter_view?.kind === "encounter_batch") {
       if (request.purpose === "material") throw new TestApiRequestError("unchanged", "workspace_material_unchanged");
@@ -679,6 +687,49 @@ test("工作台保存作者选择，重开仍保留，并允许用第一次完�
   assert.equal(reopened.getByText("请照录贮藏原文。").closest("ul")?.className.includes("rounded"), false);
 });
 
+for (const [currentOk, repeatOk] of [[false, true], [true, false]] as const) {
+  test(`结果页“用当前结果交给管理员”交出正在看的这次（主试跑${currentOk ? "可交" : "不可交"}，复跑${repeatOk ? "可交" : "不可交"}）`, async () => {
+    saved = base();
+    const current = {run_id: "new-1", version_id: "v2"};
+    const target = reviewRow({feedback: reviewFeedback, review_reasons: ["undecided"],
+      before: firstColumn(reviewResult("上一形式", "当时的引文")), runs: [nextColumn(reviewResult("这一形式", "本次的引文"))]});
+    Object.assign(saved.workspace, {current, review_eligible: currentOk,
+      attempts: [{run_id: "new-2", version_id: "v2", base_run_id: "new-1", request_key: "repeat", purpose: "repeat",
+        status: "success", complete: repeatOk, review_eligible: repeatOk},
+        {...current, request_key: "first", status: "success", complete: currentOk, review_eligible: currentOk}],
+      review_loop: reviewLoop({trial_ids: ["new-1", "new-2"], run_count: 2, recheck_rows: [target], review_items: [target]})});
+    render(<NewAuthoringWorkspace initial={saved} />);
+    await screen.findByText("报告正文 new-1");
+    const handOver = () => {
+      const buttons = screen.getAllByRole("button", {name: "用当前结果交给管理员"}) as HTMLButtonElement[];
+      assert.equal(buttons.length, 1);
+      return buttons[0];
+    };
+    // A result that does not qualify is never swapped for another one: its button stays disabled.
+    assert.equal(handOver().disabled, !currentOk);
+    fireEvent.click(button("试跑 2"));
+    await screen.findByText("报告正文 new-2");
+    assert.equal(handOver().disabled, !repeatOk);
+    const shown = repeatOk ? "new-2" : "new-1";
+    if (!repeatOk) {
+      fireEvent.click(button("试跑 1"));
+      await screen.findByText("报告正文 new-1");
+    }
+    const sent = requests.length;
+    fireEvent.click(handOver());
+    await waitFor(() => assert.ok(screen.getAllByText(/已交给管理员核对。/).length));
+    assert.equal(requests.length, sent + 1);
+    assert.equal(requests.at(-1)?.review_run_id, shown);
+    // The administrator's review opens the run that was handed over.
+    assert.equal(saved.workspace.review_target.run_id, shown);
+    if (repeatOk) assert.equal(button("用同份复跑结果交给管理员").disabled, true);
+    fireEvent.click(button("返回当前版试跑结果"));
+    fireEvent.click(button(repeatOk ? "试跑 2" : "试跑 1"));
+    await screen.findByText(`报告正文 ${shown}`);
+    assert.equal(handOver().disabled, true);
+  });
+}
+
 test("旧版交审提示对作者说“请你重新提交”", () => {
   saved = base();
   const current = {run_id: "new-1", version_id: "v2"};
@@ -951,8 +1002,8 @@ afterEach(() => { cleanup(); saved = undefined; suggestion = undefined; revision
   readbackLanded = false;
   materialComplete = undefined; interruptRevision = false; selectedMaterial = material; resultViews = {};
   packetResults = {}; interruptRepeat = undefined; documentStatus = "running"; workspaceResult = undefined; libraryPickerFilters = undefined;
-  rejectMaterial = undefined; rejectRequirements = undefined;
-  beforeIdentify = undefined; beforeInspect = undefined; unsupportedQuestion = undefined; authoringReads.length = 0;
+  rejectMaterial = undefined; rejectRequirements = undefined; rejectStart = undefined;
+  beforeIdentify = undefined; beforeInspect = undefined; unsupportedQuestion = undefined; identifyRunQuestions = undefined; extraEditTargets = []; authoringReads.length = 0;
   requests.length = 0; previewReads.length = 0; });
 
 test("first creation keeps an in-flight identification after the URL changes and loads a different draft", async () => {
@@ -1872,6 +1923,64 @@ test("可以补写漏项，未找到对应要求时不能启动", async () => {
   assert.equal(requests.at(-1)?.previewRevision, true);
 });
 
+for (const asks of [true, false]) {
+  test(`成文自改后试跑新版${asks ? "沿用上次填写，旁边说明怎么换填写" : "没有填写项时不显示填写说明"}`, async () => {
+    readbackLanded = true;
+    saved = base();
+    const current = { run_id: "run-v1", version_id: "v1" };
+    Object.assign(saved.workspace, { current, attempts: [{ ...current, request_key: "first", status: "success" }],
+      views: { "run-v1": { result_digest: "digest", units: [] } },
+      ...(asks && { run_fields: [{ key: "ask_list", label: "本月重点药品名单", example: "", required: true, yes_no: false }],
+        run_values: { ask_list: "合成品种甲" } }),
+      feedback: { "run-v1": { marks: [{ mark_id: "m1", text: "保存过的改法", unit_id: null }],
+        changes: [{ mark_id: "m1", choice: "self", self_before: "原来的顺序", self_text: "保留原来的顺序。" }] } } });
+    render(<NewAuthoringWorkspace initial={saved} />);
+    const launch = await screen.findByRole("button", { name: "查看新版中的改动" });
+    const hint = "这次用上次的填写内容试跑，便于对比；要换内容请先点“改一下填写再试”。";
+    if (!asks) {
+      assert.equal(screen.queryByText(hint), null);
+      return;
+    }
+    assert.equal(launch.nextElementSibling?.textContent?.trim(), hint);
+    assert.equal((button("改一下填写再试") as HTMLButtonElement).disabled, false);
+    fireEvent.click(launch);
+    await screen.findByRole("region", {name: "新版中的改动"});
+    // Once the new version is reserved the answers can no longer be changed here, so the note goes away.
+    assert.equal((button("改一下填写再试") as HTMLButtonElement).disabled, true);
+    assert.equal(screen.queryByText(hint), null);
+  });
+}
+
+test("有填写项但只重跑标记项或要求不用改时，不说“沿用上次填写试跑新版”", async () => {
+  const hint = "这次用上次的填写内容试跑，便于对比；要换内容请先点“改一下填写再试”。";
+  const asks = { run_fields: [{ key: "ask_list", label: "本月重点药品名单", example: "", required: true, yes_no: false }],
+    run_values: { ask_list: "合成品种甲" } };
+  const run = { run_id: "run-v1", version_id: "v1" };
+  // 要求不用改：只剩“同一份再跑一次”。
+  saved = base();
+  Object.assign(saved.workspace, asks, { current: run, review_eligible: false,
+    attempts: [{ ...run, request_key: "first", status: "success", active: true }],
+    views: { "run-v1": { units: [], result_digest: "digest" } },
+    feedback: { "run-v1": { marks: [{ mark_id: "m1", text: "这次漏了", unit_id: null }], changes: [],
+      review_choices: { m1: { mark_id: "m1", route: "execution" } } } } });
+  render(<NewAuthoringWorkspace initial={saved} />);
+  await waitFor(() => screen.getByText("要求不用改。可以用同一份病历再跑一次。"));
+  assert.equal((button("改一下填写再试") as HTMLButtonElement).disabled, false);
+  assert.equal(screen.queryByText(hint), null);
+  cleanup();
+  // 只重跑标记项：工作流适配器的重跑范围按钮。
+  saved = {...base(), workspace: {...base().workspace, ...asks, adapter_key: "fixed-workflow",
+    adapter_view: {kind: "document_parts", requirements: {columns: ["摘要"]}}, current: run,
+    attempts: [{...run, request_key: "done", status: "success", purpose: "initial", active: true}],
+    views: {"run-v1": {units: [], result_digest: "digest"}},
+    feedback: {"run-v1": {marks: [{mark_id: "local", run_id: "run-v1", unit_id: "page-1", unit_digest: "unit", text: "改这一处"}],
+      changes: [], review_choices: {local: {route: "execution"}}}}}};
+  render(<NewAuthoringWorkspace initial={saved} />);
+  await screen.findByRole("button", {name: "核对标记项重跑范围"});
+  assert.equal((button("改一下填写再试") as HTMLButtonElement).disabled, false);
+  assert.equal(screen.queryByText(hint), null);
+});
+
 test("改动在按钮处只显示一次，并高亮改动及其完整上下文", async () => {
   readbackLanded = true;
   saved = base();
@@ -1890,6 +1999,33 @@ test("改动在按钮处只显示一次，并高亮改动及其完整上下文",
   assert.equal(inline.querySelector("mark")?.textContent, quote);
   assert.equal(inline.querySelector("mark")?.parentElement?.textContent, `章节要求。\n${quote}\n下一项要求。`);
   assert.equal(launch.disabled, false);
+});
+
+test("写文字类可改各节以外的开头和其余说明，按所选原句替换", async () => {
+  saved = base();
+  extraEditTargets = [{ key: "_overview", label: "开头和其余说明", anchors: [{ id: "opening", text: "开头总述句。" }] }];
+  const current = { run_id: "run-v1", version_id: "v1" };
+  Object.assign(saved.workspace, { current, attempts: [{ ...current, request_key: "first", status: "success" }],
+    views: { "run-v1": { result_digest: "digest", units: [{ unit_id: "u", unit_digest: "d", text: "当前结论" }] } },
+    feedback: { "run-v1": { marks: [{ mark_id: "m1", text: "开头改一下", unit_id: "u" }], changes: [],
+      facts: {m1: {requirements: [], items: []}} } } });
+  render(<NewAuthoringWorkspace initial={saved} />);
+  fireEvent.click(await screen.findByRole("button", { name: "我要补充或修改要求" }));
+  fireEvent.click(await screen.findByRole("button", { name: "填写自己的要求" }));
+  const target = await screen.findByLabelText("要补充或修改哪项要求") as HTMLSelectElement;
+  assert.deepEqual(Array.from(target.querySelectorAll("option")).map((node: any) => node.textContent),
+    ["请选择", "工作要求", "开头和其余说明"]);
+  fireEvent.change(target, { target: { value: "_overview" } });
+  fireEvent.change(screen.getByLabelText("怎么改"), { target: { value: "replace" } });
+  const picker = screen.getByLabelText("从工作说明里选一句");
+  assert.deepEqual(Array.from(picker.querySelectorAll("option")).map((node: any) => node.textContent), ["请选择原句", "开头总述句。"]);
+  fireEvent.change(picker, { target: { value: "opening" } });
+  fireEvent.change(screen.getByLabelText("我想写") as HTMLTextAreaElement, { target: { value: "新的开头总述句。" } });
+  fireEvent.click(button("按我写的改"));
+  await waitFor(() => assert.deepEqual(requests.find(item => item.choices)?.choices, [{
+    mark_id: "m1", choice: "self", operation: "replace", target: "_overview",
+    base_version_id: "v1", anchor_id: "opening", self_text: "新的开头总述句。",
+  }]));
 });
 
 test("从可读结果直接提交在原句后另起一行", async () => {
@@ -2385,6 +2521,141 @@ test("病历成文作者写下使用时要问的，试跑前按运行页样子�
   assert.deepEqual(order.slice(-3), ["fields", "values", "initial"]);
 });
 
+test("名单：作者勾选并选评价部分；整段粘贴保留全文和换行，超长不截断也不试跑", async () => {
+  saved = {...base(), workspace: {...base().workspace, run_fields: [], run_values: {}}};
+  render(<NewAuthoringWorkspace initial={saved} />);
+  fireEvent.click(button("＋加一条"));
+  fireEvent.change(screen.getByRole("textbox", {name: "要问什么"}), {target: {value: "本月重点药品名单"}});
+  fireEvent.click(screen.getByRole("checkbox", {name: "这是一份名单"}));
+  // The only report part is chosen; the author can still see and change it.
+  assert.equal((screen.getByRole("combobox", {name: "在报告的哪一部分逐项评价"}) as HTMLSelectElement).value, "第一部分");
+  const answers = screen.getByRole("region", {name: "试跑前填写"});
+  const box = within(answers).getByRole("textbox") as HTMLTextAreaElement;
+  assert.equal(box.tagName, "TEXTAREA");
+  assert.equal(box.getAttribute("maxlength"), null);
+  const pasted = Array.from({length: 30}, (_, i) => `(集采)药品${i}(10ml:1g/某厂)`).join("\n");
+  fireEvent.change(box, {target: {value: "x".repeat(5001)}});
+  assert.ok(within(answers).getByText("超过 5000 字（现在 5001 字），请删减后再开始"));
+  fireEvent.click(button("开始试跑"));
+  assert.ok(await screen.findByText("填写内容太长，请删减：本月重点药品名单"));
+  assert.equal(requests.filter(request => request.purpose).length, 0);
+  fireEvent.change(box, {target: {value: pasted}});
+  assert.ok(within(answers).getByText(`${pasted.length} / 5000 字`));
+  fireEvent.click(button("开始试跑"));
+  await waitFor(() => assert.ok(requests.some(request => request.purpose === "initial")));
+  assert.deepEqual(requests.find(request => request.run_fields)?.run_fields, [{label: "本月重点药品名单", example: "",
+    required: true, yes_no: false, name_list: true, list_section: "第一部分"}]);
+  assert.deepEqual(requests.find(request => request.run_values)?.run_values, {ask_00000000: pasted});
+});
+
+const listSuggestion = {label: "本月重点药品名单", source_quote: "名单由使用者每次运行时填写", name_list: true, list_section: "第一部分"};
+const suggested = (questions: unknown[]) => ({...base(), workspace: {...base().workspace, run_fields: [], run_values: {},
+  adapter_view: {sections, run_questions: questions}}});
+
+test("工作说明建议的名单带原句，采用后预选评价部分，保存时一并告诉服务器已处理", async () => {
+  saved = suggested([listSuggestion]);
+  render(<NewAuthoringWorkspace initial={saved} />);
+  const offer = screen.getByRole("group", {name: "建议：本月重点药品名单"});
+  assert.ok(within(offer).getByText("工作说明原句：“名单由使用者每次运行时填写”"));
+  assert.ok(within(offer).getByText("在报告的“第一部分”部分逐项评价"));
+  // Nothing is asked until the author adopts it.
+  assert.equal(screen.queryByRole("textbox", {name: "要问什么"}), null);
+  fireEvent.click(within(offer).getByRole("button", {name: "采用"}));
+  assert.equal(screen.queryByRole("group", {name: "根据工作说明建议"}), null);
+  assert.equal((screen.getByRole("textbox", {name: "要问什么"}) as HTMLInputElement).value, "本月重点药品名单");
+  assert.ok(screen.getByText("根据工作说明建议，可以修改或删除"));
+  assert.equal((screen.getByRole("checkbox", {name: "这是一份名单"}) as HTMLInputElement).checked, true);
+  assert.equal((screen.getByRole("combobox", {name: "在报告的哪一部分逐项评价"}) as HTMLSelectElement).value, "第一部分");
+  const answers = screen.getByRole("region", {name: "试跑前填写"});
+  fireEvent.change(within(answers).getByRole("textbox"), {target: {value: "甲药\n乙药"}});
+  fireEvent.click(button("开始试跑"));
+  await waitFor(() => assert.ok(requests.some(request => request.purpose === "initial")));
+  const write = requests.find(request => request.run_fields);
+  assert.deepEqual(write.run_fields, [{label: "本月重点药品名单", example: "", required: true, yes_no: false,
+    name_list: true, list_section: "第一部分"}]);
+  assert.deepEqual(write.settled_run_questions, ["本月重点药品名单"]);
+});
+
+test("不要的建议不再显示，保存只记下已处理，不加任何填写项", async () => {
+  saved = suggested([listSuggestion, {label: "本次关注科室", source_quote: "科室由使用者选择", name_list: false, list_section: ""}]);
+  render(<NewAuthoringWorkspace initial={saved} />);
+  fireEvent.click(within(screen.getByRole("group", {name: "建议：本次关注科室"})).getByRole("button", {name: "不要"}));
+  assert.equal(screen.queryByRole("group", {name: "建议：本次关注科室"}), null);
+  assert.ok(screen.getByRole("group", {name: "建议：本月重点药品名单"}));
+  fireEvent.click(button("开始试跑"));
+  await waitFor(() => assert.ok(requests.some(request => request.purpose === "initial")));
+  const write = requests.find(request => request.settled_run_questions);
+  assert.deepEqual(write.settled_run_questions, ["本次关注科室"]);
+  assert.equal(write.run_fields, undefined);
+});
+
+/** Back to the description, change it, and let the (mock) server identify it again. */
+async function reidentify(questions: unknown[]) {
+  fireEvent.click(button("返回工作说明"));
+  fireEvent.change(await screen.findByLabelText("工作说明"), {target: {value: "改过的工作说明。"}});
+  // Like the server, a changed description needs identifying again.
+  saved = {...saved, workspace: {...saved.workspace, adapter_key: null}};
+  identifyRunQuestions = questions;
+  fireEvent.click(button("去试一试"));
+  await screen.findByRole("button", {name: "开始试跑"});
+}
+
+test("重新理解后，上轮不要的同名建议按新原句再次给出，保存不再记下旧的已处理", async () => {
+  const ward = {label: "本次关注科室", source_quote: "科室由使用者选择", name_list: false, list_section: ""};
+  saved = suggested([ward]);
+  render(<NewAuthoringWorkspace initial={saved} />);
+  fireEvent.click(within(screen.getByRole("group", {name: "建议：本次关注科室"})).getByRole("button", {name: "不要"}));
+  assert.equal(screen.queryByRole("group", {name: "建议：本次关注科室"}), null);
+  await reidentify([{...ward, source_quote: "每次运行时由使用者填写关注科室"}]);
+  const offer = screen.getByRole("group", {name: "建议：本次关注科室"});
+  assert.ok(within(offer).getByText("工作说明原句：“每次运行时由使用者填写关注科室”"));
+  fireEvent.click(button("开始试跑"));
+  await waitFor(() => assert.ok(requests.some(request => request.purpose === "initial")));
+  assert.equal(requests.some(request => request.settled_run_questions), false);
+  assert.equal(requests.some(request => request.run_fields), false);
+});
+
+test("采用未保存就重新理解，旧建议的填写项不带进新配置", async () => {
+  saved = suggested([listSuggestion]);
+  render(<NewAuthoringWorkspace initial={saved} />);
+  fireEvent.click(within(screen.getByRole("group", {name: "建议：本月重点药品名单"})).getByRole("button", {name: "采用"}));
+  assert.equal((screen.getByRole("textbox", {name: "要问什么"}) as HTMLInputElement).value, "本月重点药品名单");
+  await reidentify([]);
+  assert.equal(screen.queryByRole("textbox", {name: "要问什么"}), null);
+  assert.equal(screen.queryByRole("group", {name: "建议：本月重点药品名单"}), null);
+  fireEvent.click(button("开始试跑"));
+  await waitFor(() => assert.ok(requests.some(request => request.purpose === "initial")));
+  assert.equal(requests.some(request => request.run_fields || request.settled_run_questions), false);
+});
+
+test("重新理解后，已保存的填写项和试跑答案保留", async () => {
+  saved = {...suggested([]), workspace: {...suggested([]).workspace,
+    run_fields: [{key: "ask_weight", label: "患者体重（kg）", example: "", required: true, yes_no: false}],
+    run_values: {ask_weight: "23"}}};
+  render(<NewAuthoringWorkspace initial={saved} />);
+  await reidentify([listSuggestion]);
+  assert.equal((screen.getByRole("textbox", {name: "要问什么"}) as HTMLInputElement).value, "患者体重（kg）");
+  assert.equal((within(screen.getByRole("region", {name: "试跑前填写"})).getByRole("textbox") as HTMLInputElement).value, "23");
+  assert.ok(screen.getByRole("group", {name: "建议：本月重点药品名单"}));
+  fireEvent.click(button("开始试跑"));
+  await waitFor(() => assert.ok(requests.some(request => request.purpose === "initial")));
+  assert.equal(requests.some(request => request.run_fields), false);
+});
+
+test("建议的评价部分已不在报告里时仍是名单，要作者重选才能试跑", async () => {
+  saved = suggested([{...listSuggestion, list_section: "已删除的部分"}]);
+  render(<NewAuthoringWorkspace initial={saved} />);
+  const offer = screen.getByRole("group", {name: "建议：本月重点药品名单"});
+  assert.ok(within(offer).getByText("采用后请选在报告的哪一部分逐项评价"));
+  fireEvent.click(within(offer).getByRole("button", {name: "采用"}));
+  assert.equal((screen.getByRole("checkbox", {name: "这是一份名单"}) as HTMLInputElement).checked, true);
+  assert.equal((screen.getByRole("combobox", {name: "在报告的哪一部分逐项评价"}) as HTMLSelectElement).value, "");
+  assert.ok(screen.getByText("请选一个报告部分"));
+  fireEvent.click(button("开始试跑"));
+  assert.ok(await screen.findByText("请为名单选一个逐项评价的报告部分：本月重点药品名单"));
+  assert.equal(requests.filter(request => request.purpose).length, 0);
+});
+
 test("结果页顶部逐字列出本次使用者填写，未填写标明；没有问题的技能不显示", () => {
   const { RunAnswers } = require("@/components/skill-run/RunAnswers");
   const { container } = render(<RunAnswers answers={[{label: "患者体重（kg）", value: "23"},
@@ -2396,4 +2667,93 @@ test("结果页顶部逐字列出本次使用者填写，未填写标明；没�
   const empty = render(<RunAnswers answers={undefined} />);
   assert.equal(empty.container.textContent, "");
   assert.ok(container);
+});
+
+const twoQuotes = "  合成要求。\n\n第二句要求。\n  ";
+const twoQuoteDraft = () => {
+  const draft = base();
+  draft.form.authoring_entry.original_text = twoQuotes;
+  return draft;
+};
+
+for (const entry of ["保存待试跑", "开始试跑"]) {
+  test(`B2 ${entry}时空一行隔开的原句按多条保存，输入期间保留原样`, async () => {
+    saved = twoQuoteDraft();
+    render(<NewAuthoringWorkspace initial={saved} />);
+    const box = await screen.findByLabelText("第 1 部分的工作说明原句") as HTMLTextAreaElement;
+    fireEvent.change(box, { target: { value: "合成要求。\n\n  \n\n第二句要求。\n\n" } });
+    assert.equal(box.value, "合成要求。\n\n  \n\n第二句要求。\n\n");
+    fireEvent.click(screen.getAllByRole("button", { name: entry }).at(-1)!);
+    await waitFor(() => assert.ok(requests.find(request => request.shape)));
+    assert.deepEqual(requests.find(request => request.shape).shape.sections[0].source_quotes, ["合成要求。", "第二句要求。"]);
+    assert.equal(screen.queryByRole("alert"), null);
+  });
+}
+
+test("B2 原句框只剩空行时不能保存或试跑", async () => {
+  saved = base();
+  render(<NewAuthoringWorkspace initial={saved} />);
+  fireEvent.change(await screen.findByLabelText("第 1 部分的工作说明原句"), { target: { value: "\n\n  \n" } });
+  assert.equal(button("开始试跑").hasAttribute("disabled"), true);
+});
+
+test("B2 原句在工作说明里找不到时说明要用原句、空一行分隔", async () => {
+  saved = base();
+  render(<NewAuthoringWorkspace initial={saved} />);
+  fireEvent.change(await screen.findByLabelText("第 1 部分的工作说明原句"), { target: { value: "自己改写的话。" } });
+  fireEvent.click(screen.getAllByRole("button", { name: "保存待试跑" }).at(-1)!);
+  const alert = await screen.findByRole("alert");
+  assert.match(alert.textContent || "", /逐字找到、且只出现一次的原句，多句之间空一行/);
+});
+
+const pinnedDraft = () => {
+  const draft = base();
+  const current = { run_id: "run-v2", version_id: "v2" };
+  Object.assign(draft.workspace, { current, attempts: [{ ...current, request_key: "second", status: "success" },
+    { run_id: "run-v1", version_id: "v1", request_key: "first", status: "success" }],
+    views: { "run-v2-new": { result_digest: "digest", units: [{ unit_id: "u", unit_digest: "d", text: "新结论" }] } } });
+  return draft;
+};
+
+async function swapRecord() {
+  selectedMaterial = { ...material, material_id: "other" };
+  fireEvent.click(button("换一份病历"));
+  fireEvent.click(button("更换病历"));
+  fireEvent.click(button("选病历"));
+  fireEvent.click(button("开始试跑"));
+}
+
+test("B5 链接里的版本只决定首次打开所见，新试跑被接受后改看草稿自己的结果", async () => {
+  window.history.replaceState({ keep: 1 }, "", "/skill-studio/create?draft_id=draft&version_id=v1&returnTo=%2Fmy-skills");
+  saved = pinnedDraft();
+  materialComplete = true;
+  render(<NewAuthoringWorkspace initial={saved} />);
+  await screen.findByText("报告正文 run-v1");
+  await swapRecord();
+  await waitFor(() => screen.getByText("报告正文 run-v2-new"));
+  const url = new URL(window.location.href);
+  assert.equal(url.searchParams.get("version_id"), null);
+  assert.equal(url.searchParams.get("draft_id"), "draft");
+  assert.equal(url.searchParams.get("returnTo"), "/my-skills");
+  assert.deepEqual(window.history.state, { keep: 1 });
+  fireEvent.change(await screen.findByLabelText(/指出位置/), { target: { value: "u" } });
+  fireEvent.change(screen.getByLabelText("修改意见"), { target: { value: "这里少写了复诊时间" } });
+  fireEvent.click(button("记下这处"));
+  await waitFor(() => assert.equal(requests.find(item => item.marks)?.feedback_run_id, "run-v2-new"));
+  fireEvent.click(button("试跑 1"));
+  await waitFor(() => screen.getByText("报告正文 run-v1"));
+  assert.equal(button("试跑 1").getAttribute("aria-pressed"), "true");
+});
+
+test("B5 新试跑未被接受时保留链接里的版本和所见结果", async () => {
+  window.history.replaceState(null, "", "/skill-studio/create?draft_id=draft&version_id=v1");
+  saved = pinnedDraft();
+  rejectStart = new TestApiRequestError("busy", "workspace_busy", 409);
+  render(<NewAuthoringWorkspace initial={saved} />);
+  await screen.findByText("报告正文 run-v1");
+  await swapRecord();
+  await screen.findByRole("alert");
+  assert.equal(new URL(window.location.href).searchParams.get("version_id"), "v1");
+  fireEvent.click(button("返回结果"));
+  await screen.findByText("报告正文 run-v1");
 });

@@ -1,4 +1,5 @@
 """Translate the short record-writing entry to the existing writing track."""
+import logging
 import re
 from difflib import SequenceMatcher
 
@@ -21,6 +22,11 @@ REIDENTIFY_AFTER_DESCRIPTION_EDIT = True
 LEGACY_FORM_ERROR = dict(code='legacy_writing_read_only', message='旧写作草稿可查看。请复制原话去新建报告。')
 PARAGRAPH_BREAK = re.compile(r'\n[ \t]*\n|\n(?=\s*(?:[-*+] |\d+[.)] ))')
 SOURCE_MARK = re.compile(r'【出处[：:][^】\n]*】')
+LABEL = re.compile(r'[^\r\n\x00]{1,30}')
+logger = logging.getLogger(__name__)
+# Self-edit target for description text outside every section (开头总述、末尾说明).
+OVERVIEW_KEY = '_overview'
+OVERVIEW_LABEL = '开头和其余说明'
 
 
 def identify(form, suggestion):
@@ -34,7 +40,37 @@ def identify(form, suggestion):
     sections = [{key: value for key, value in section.items()
         if key in ('title', 'source_quotes', 'priority_sources') and value is not None}
         for section in suggestion['writing_sections']]
-    return editable_form(selected), dict(adapter_draft={'sections': sections})
+    questions = run_questions(form.authoring_entry.original_text if form.authoring_entry else '',
+                              suggestion.get('run_questions'), [section['title'] for section in sections])
+    return editable_form(selected), dict(adapter_draft={'sections': sections,
+                                                        **({'run_questions': questions} if questions else {})})
+
+
+def run_questions(text, raw, titles):
+    """Run-time questions the text itself asks for, each bound to one unique quote; never issued a key here.
+
+    The author adopts (and may edit) a suggestion, and only then it is saved as a run field.
+    """
+    from app.schemas.authoring_form import RUN_FIELD_LIMIT
+    result, dropped = [], 0
+    for item in raw if isinstance(raw, list) else []:
+        item = item if isinstance(item, dict) else {}
+        label, quote = str(item.get('label') or '').strip(), item.get('source_quote')
+        name_list = item.get('name_list') is True
+        if (not LABEL.fullmatch(label) or not isinstance(quote, str) or not quote
+                or locate_quote(text, quote).status != 'unique'
+                or any(other['label'] == label for other in result)
+                or name_list and any(other['name_list'] for other in result)
+                or len(result) >= RUN_FIELD_LIMIT):
+            dropped += 1
+            continue
+        section = str(item.get('list_section') or '').strip()
+        # A list stays a list; when its section is not exactly one report part the author picks one.
+        result.append(dict(label=label, source_quote=quote, name_list=name_list,
+                           list_section=section if name_list and titles.count(section) == 1 else ''))
+    if dropped:
+        logger.info('run_question_suggestions_dropped count=%s kept=%s', dropped, len(result))
+    return result
 
 
 def creation_seed(form):
@@ -74,7 +110,23 @@ def check_entry(*, is_admin):
 
 
 def project_workspace(conn, row, ws, **actor):
-    return ws.get('adapter_draft')
+    draft = ws.get('adapter_draft')
+    if not draft or not draft.get('run_questions'):
+        return draft
+    # A suggestion the author already has (same question, or a second list) is not offered again.
+    fields = ws.get('run_fields') or []
+    labels = {field['label'] for field in fields}
+    has_list = any(field.get('name_list') for field in fields)
+    pending = [question for question in draft['run_questions']
+               if question['label'] not in labels and not (question['name_list'] and has_list)]
+    return dict(draft, run_questions=pending)
+
+
+def settle_run_questions(ws, labels):
+    """The author adopted or declined these suggestions; they are not offered again."""
+    draft = ws.get('adapter_draft') or {}
+    if draft.get('run_questions'):
+        draft['run_questions'] = [question for question in draft['run_questions'] if question['label'] not in labels]
 
 
 def prepare_version(conn, source, *, user_id, is_admin):
@@ -140,11 +192,22 @@ def prepare_form(form, shape):
     data.update(authoring_entry=AuthoringEntry(original_text=original, route='encounter').model_dump(),
         author_shape=shape.model_dump(), creation_intent=dict(kind='writing'),
         purpose=original, writing_section_requirements=requirements, author_shape_confirmation=None,
-        writing_section_source_priorities={s['key']: s['priority_sources'] for s in sections if s['priority_sources']})
+        writing_section_source_priorities={s['key']: s['priority_sources'] for s in sections if s['priority_sources']},
+        writing_section_date_slices={s['key']: s['date_slices'] for s in sections if s['date_slices']} or None)
+    prepared = AuthoringFormInput.model_validate(data)
+    slices = prepared.writing_section_date_slices or {}
     for section in sections:
-        if not section['priority_sources']:
-            section.pop('priority_sources')
-    return AuthoringFormInput.model_validate(data), {'sections': sections}
+        # The page shows the declaration as checked and normalised, the same the confirmation binds.
+        section['date_slices'] = slices.get(section['key'], [])
+        for key in ('priority_sources', 'date_slices'):
+            if not section[key]:
+                section.pop(key)
+    return prepared, {'sections': sections}
+
+
+def revision_material(ws, previous):
+    """A revision runs on the record the page shows as chosen; with none chosen, the base trial's record."""
+    return ws['materials'].get('primary') or previous['material']
 
 
 def resolve_material(conn, material, *, user_id):
@@ -241,6 +304,12 @@ def assess_run(preview):
     return preview['status'] == 'success' and completion.get('state') == 'complete'
 
 
+def assess_progress(conn, preview, revising):
+    # An incomplete revision of the current version with an audited body becomes
+    # the current one, so "run again" uses it; review still requires assess_run and trial_proof.
+    return assess_run(preview) or (revising and assess_revision_base(conn, preview))
+
+
 def assess_revision_base(conn, preview):
     if (not preview or preview['status'] != 'success' or preview.get('cancel_requested_at')
             or not preview.get('result_view')
@@ -293,12 +362,50 @@ def self_edit_scopes(_version, shape, text, unit_id):
             for left, right in ranges)]
         if ranges:
             scopes[key] = edit_scope(section['title'], ranges)
+    # Text outside every section quote (an opening summary, closing notes) is still part of the purpose
+    # the run reads; offer it as its own target whichever section was marked.
+    outside = _outside_ranges(text, [quote for section in sections for quote in section['source_quotes']])
+    if outside:
+        scopes[OVERVIEW_KEY] = edit_scope(OVERVIEW_LABEL, outside)
     return scopes
 
 
+def _outside_ranges(text, pieces, *, trim=True):
+    """Non-blank stretches of text not covered by any piece found exactly once.
+
+    Edit scopes trim the edges; readback keeps them so a line added after the last sentence before a
+    section (``总述。\n补充。\n节要求。``) is still found whole.
+    """
+    covered = []
+    for piece in dict.fromkeys(filter(None, pieces)):
+        start = text.find(piece)
+        if start >= 0 and text.find(piece, start + 1) < 0:
+            covered.append((start, start + len(piece)))
+    ranges, cursor = [], 0
+    for start, end in [*sorted(covered), (len(text), len(text))]:
+        left, right = cursor, start
+        if trim:
+            while left < right and text[left].isspace():
+                left += 1
+            while right > left and text[right - 1].isspace():
+                right -= 1
+        if text[left:right].strip():
+            ranges.append((left, right))
+        cursor = max(cursor, end)
+    return ranges
+
+
+def _outside_text(text, sections):
+    quotes = [quote for section in sections for quote in section['source_quotes']]
+    return '\n'.join(text[start:end] for start, end in _outside_ranges(text, quotes, trim=False))
+
+
 def self_edit_instruction_sources(shape, text, targets):
-    return {section['key']: _section_requirement(text, section)
-            for section in shape['sections'] if section['key'] in targets}
+    sources = {section['key']: _section_requirement(text, section)
+               for section in shape['sections'] if section['key'] in targets}
+    if OVERVIEW_KEY in targets:
+        sources[OVERVIEW_KEY] = _outside_text(text, shape['sections'])
+    return sources
 
 
 def self_edit_instructions(_conn, version, _targets):
@@ -309,6 +416,27 @@ def self_edit_instructions(_conn, version, _targets):
     raw = loads_json(version.get('output_schema_json'), {}) or {}
     sections = (raw.get('author_shape') or {}).get('sections', [])
     return {section['key']: (section['title'], requirements.get(section['key'], '')) for section in sections}
+
+
+def self_edit_overview(version, shape):
+    """Readback of 「开头和其余说明」: the saved description outside the revised shape's own section quotes.
+
+    The saved version keeps only each section's joined quotes, so the shape must reproduce exactly those
+    requirements on the saved description; otherwise nothing is offered and the edit reads as not landed.
+    """
+    from app.services.material_blocks.skill_input import config
+
+    requirements = config(version).get('writing_section_requirements') or {}
+    text = version.get('logic_notes') or ''
+    sections = (shape or {}).get('sections') or []
+    try:
+        if not sections or set(requirements) != {section.get('key') for section in sections} or any(
+                requirements[section['key']] != _section_requirement(text, section) for section in sections):
+            return {}
+    except (AuthoringFormError, KeyError, TypeError):
+        return {}
+    overview = _outside_text(text, sections)
+    return {OVERVIEW_KEY: (OVERVIEW_LABEL, overview)} if overview else {}
 
 
 def revise_form(form, shape, text, edits, file_ids, *, feedback=None):

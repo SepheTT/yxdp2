@@ -123,7 +123,6 @@ def prepare_references(conn, host, frozen, resource, budget, kwargs, check_autho
     from app.services.tool_runtime.read_skill_kb_section_tool import build_read_skill_kb_section_tool, MAX_CHARS
     from app.services.deep_agent_tool_runtime_service import _build_generic_kb_receipt_minter
     from app.services.per_check_packet_service import messages, submission_tool
-    from app.services.material_blocks.run_budget import estimate_tokens
     from app.services.tool_loop_budget import ToolLoopBudgetExceeded
     started = time.monotonic()
     data = resource['input']
@@ -133,7 +132,7 @@ def prepare_references(conn, host, frozen, resource, budget, kwargs, check_autho
     registry = staged_registry(host.run_id, data['windows']['windows'])
     originals = []
     def size():
-        return estimate_tokens(budget.payload(messages(resource), [submission_tool(resource)], kwargs))
+        return budget.estimate_tokens(budget.payload(messages(resource), [submission_tool(resource)], kwargs))
     # Leave bounded room for the request options and one correction feedback.
     ceiling = max(0, budget.max_input - 1024)
     if size() > budget.max_input:

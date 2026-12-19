@@ -103,8 +103,10 @@ def shape_hash(shape: AuthorShape | dict) -> str:
     return _digest(data)
 
 
-def output_hash(output_text: str, batch_report=None, *, writing_source_priorities=None) -> str:
-    if batch_report is None and not writing_source_priorities:
+def output_hash(output_text: str, batch_report=None, *, writing_source_priorities=None,
+                writing_date_slices=None) -> str:
+    # Without any of these the hash is the plain text's, exactly as before they existed.
+    if batch_report is None and not writing_source_priorities and not writing_date_slices:
         return _digest(output_text or '')
     content = dict(output=output_text or '')
     if batch_report is not None:
@@ -112,17 +114,21 @@ def output_hash(output_text: str, batch_report=None, *, writing_source_prioritie
         content['batch_report'] = batch.model_dump()
     if writing_source_priorities:
         content['writing_section_source_priorities'] = writing_source_priorities
+    if writing_date_slices:
+        content['writing_section_date_slices'] = writing_date_slices
     return _digest(content)
 
 
-def confirmed_shape(shape, confirmation, output_text, batch_report=None, *, writing_source_priorities=None) -> AuthorShape | None:
+def confirmed_shape(shape, confirmation, output_text, batch_report=None, *, writing_source_priorities=None,
+                    writing_date_slices=None) -> AuthorShape | None:
     """Return the shape only while the author's exact confirmed inputs match."""
     if shape is None or confirmation is None:
         return None
     shape = shape if isinstance(shape, AuthorShape) else AuthorShape.model_validate(shape)
     confirmation = (confirmation if isinstance(confirmation, ShapeConfirmation)
                     else ShapeConfirmation.model_validate(confirmation))
-    expected = output_hash(output_text, batch_report, writing_source_priorities=writing_source_priorities)
+    expected = output_hash(output_text, batch_report, writing_source_priorities=writing_source_priorities,
+        writing_date_slices=writing_date_slices)
     if confirmation.shape_hash != shape_hash(shape) or confirmation.output_hash != expected:
         return None
     return shape

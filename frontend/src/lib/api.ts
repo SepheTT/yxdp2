@@ -4304,9 +4304,13 @@ type WritingReaderPart = { text: string; reason?: string; source_ids?: string[] 
 export type WorkspaceResultUnit = { run_id: string; unit_id: string; unit_digest: string; text: string; source_ids: string[];
   reader_parts?: unknown };
 /** One question the author asks the user before every run; the server issues `key`. */
-export type RunField = { key?: string; label: string; example?: string; required?: boolean; yes_no?: boolean };
-/** The readback "问题／回答" of one run; `value` is null when not filled in. */
-export type RunAnswer = { label: string; value: string | null };
+export type RunField = { key?: string; label: string; example?: string; required?: boolean; yes_no?: boolean;
+  /** A pasted list the server looks up item by item; `list_section` is the report section that evaluates each hit. */
+  name_list?: boolean; list_section?: string };
+/** A run-time question the work description asks for, with the sentence it rests on; not asked until adopted. */
+export type RunQuestionSuggestion = { label: string; source_quote: string; name_list: boolean; list_section: string };
+/** The readback "问题／回答" of one run; `value` is null when not filled in. Older details carry no `key`. */
+export type RunAnswer = { key?: string; label: string; value: string | null };
 export type AuthoringWorkspace = {
   adapter_key: string | null; workspace_revision: number; shape: Record<string, unknown> | null;
   pending_input_file_ids?: string[];
@@ -4387,7 +4391,8 @@ export type WorkspaceComparisonRow = {
     version_number?: number | null; trial_number?: number | null; unit_id?: string | null;
     material_note?: WorkspaceReviewChoice["material_note"]; result?: WorkspaceReviewItem}[];
   choice: WorkspaceRecheckChoice["choice"] | null; evidence_digest: string;
-  review_reasons: ("unfixed" | "execution" | "undecided" | "changed")[];
+  review_reasons: ("unfixed" | "execution" | "undecided" | "changed" | "name_list")[];
+  name_list_gaps?: {trial_number: number; section_title: string; uncovered: string[]; undelivered: string[]}[];
   result_changed: boolean; pairing_changed: boolean; source_changed: boolean; row_source_changed: boolean; row_sources_unbound: boolean;
   paired_by_order?: boolean; no_complete_result?: boolean; choice_reset?: "result" | "feedback";
   before: WorkspaceReviewColumn | null; runs: WorkspaceReviewColumn[]; other_runs: WorkspaceReviewColumn[];
@@ -4413,6 +4418,8 @@ export type WorkspaceUpdate = Pick<Partial<AuthoringWorkspace>, "shape" | "mater
   recheck_choice?: WorkspaceRecheckChoice;
   feedback_run_id?: string; reference_delta?: WorkspaceReferenceDelta; review_run_id?: string; cancel_reserved_key?: string;
   run_fields?: RunField[]; run_values?: Record<string, string>;
+  /** Suggested questions the author adopted or declined; the server stops offering them. */
+  settled_run_questions?: string[];
 };
 export type WorkspaceRun = {
   request_key: string; expected_workspace_revision: number; purpose: "initial" | "revision" | "material" | "secondary" | "repeat";

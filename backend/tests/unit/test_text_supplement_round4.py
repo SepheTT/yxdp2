@@ -100,6 +100,14 @@ class UniformBodyTests(unittest.TestCase):
             self.assertTrue(all(type(x) is float for x in ref['bbox']))
             self.assertTrue(all(type(x) is float for x in ref['source_boundary_receipt']['bbox']))
             self.assertTrue(all(type(x) is str for x in ref['source_boundary_receipt']['quality_issues']))
+            item_id = {'b1': 'item-b1', 'b2': 'item-b2'}.get(ref['block_id'])
+            if item_id:
+                self.assertEqual(ref.pop('source_item_id'), item_id)
+                self.assertEqual(ref['source_boundary_receipt'].pop('source_item_id'), item_id)
+                self.assertNotIn(item_id, json.dumps(model_evidence_unit_view(unit)))
+            else:
+                self.assertNotIn('source_item_id', ref)
+                self.assertNotIn('source_item_id', ref['source_boundary_receipt'])
             refs.append(ref)
             statuses.append(status)
             models.append(model_evidence_unit_view(unit))
@@ -125,6 +133,26 @@ class UniformBodyTests(unittest.TestCase):
             evidence_recognition=status))
         self.assertIn('bbox_text_mismatch', model['evidence_recognition']['issue_codes'])
         assert_clean(self, [boundary, status, model])
+
+    def test_published_receipt_without_parser_id_still_reads_but_forged_id_fails(self):
+        ir, annotation, published = prepared()
+        for chunk in published['chunks']:
+            ref = chunk['source_ref']
+            ref.pop('source_item_id', None)
+            (ref.get('source_boundary_receipt') or {}).pop('source_item_id', None)
+        published['projection_hash'] = canonical_hash(projection._projection_v3_hash_payload(published))
+        projection.validate_document_retrieval_projection_v3(
+            published, document_ir=ir, structure_annotation=annotation)
+        for target, error in (('source_ref', 'projection_source_item_mismatch'),
+                              ('source_boundary_receipt', 'projection_source_boundary_receipt_mismatch')):
+            with self.subTest(target=target):
+                forged = copy.deepcopy(published)
+                ref = next(c['source_ref'] for c in forged['chunks'] if c['source_ref'].get('block_id') == 'b2')
+                (ref if target == 'source_ref' else ref[target])['source_item_id'] = 'forged-id'
+                forged['projection_hash'] = canonical_hash(projection._projection_v3_hash_payload(forged))
+                with self.assertRaisesRegex(ValueError, error):
+                    projection.validate_document_retrieval_projection_v3(
+                        forged, document_ir=ir, structure_annotation=annotation)
 
     def test_new_receipt_projection_has_a_distinct_rebuild_identity(self):
         _, _, proj = prepared()

@@ -281,6 +281,33 @@ def _record_ref(conn, run_id, claim, *, model_delivery=None):
         return None, 'receipt_shape_invalid'
 
 
+_UUID_CANDIDATE = re.compile(r'(?<![0-9A-Fa-f-])[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-'
+                             r'[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}(?![0-9A-Fa-f-])')
+
+
+def _unwrapped_record_claim(conn, run_id, claim):
+    """Return the claim with its receipt ID when a wrapper holds exactly one.
+
+    Receipts are lower-case uuid4 strings. Candidates are counted without
+    regard to case, and the single one must already be canonical: nothing is
+    repaired, and wrapper numbers (pages, lines) are never used. The ID must be
+    a receipt of this run; otherwise the original string stays and is rejected
+    locally as before. The returned claim still passes every receipt and
+    delivery check.
+    """
+    ref = claim.get('source_ref') if isinstance(claim, dict) else None
+    if not isinstance(ref, str) or ref.startswith('sup_') or _UUID_CANDIDATE.fullmatch(ref):
+        return None
+    found = _UUID_CANDIDATE.findall(ref)
+    if len(found) != 1 or found[0] != found[0].lower():
+        return None
+    try:
+        contexts.receipt_context(conn, run_id, found[0])
+    except HTTPException:
+        return None
+    return {**claim, 'source_ref': found[0]}
+
+
 def _visible_record_claims(conn, run_id, claim, delivery):
     """An omitted range means the delivered windows, never the wider receipt.
 
@@ -536,7 +563,18 @@ def _mentions(text, matcher, names, *, placeholders=False, short_drugs=(), time_
 
 LITERAL_EQUIVALENCE_VERSION = 'literal-spelling/v1'
 WRITING_LITERAL_V2 = 'literal-spelling/v2'
-WRITING_LITERAL_VERSION = 'literal-spelling/v3'
+WRITING_LITERAL_V3 = 'literal-spelling/v3'
+# v4 = v3 plus one source-side rule: a lone Chinese numeral directly before a
+# unit spells the same quantity as its Arabic digit (原文“两粒”＝成文“2粒”).
+WRITING_LITERAL_VERSION = 'literal-spelling/v4'
+_CHINESE_DIGITS = dict(zip('一二两三四五六七八九十', ('1', '2', '2', '3', '4', '5', '6', '7', '8', '9', '10')))
+# Only a numeral whose left boundary proves it is not the tail of a compound,
+# decimal, fraction, signed, ordinal or approximate number: 十二粒, 十 二粒, 二十支,
+# 一百零二片, 一点二毫升, 二分之一片, 负二毫升, 第二片 and 数十支 never yield a quantity.
+# Whitespace and line breaks do not end a number, so the boundary skips them.
+_CHINESE_QUANTITY = re.compile(r'([一二两三四五六七八九十])(?=\s*(?:' + _UNIT_PATTERN + r'))', re.IGNORECASE)
+_CHINESE_QUANTITY_BLOCKED = frozenset('0123456789０１２３４５６７８９.．,+-－−﹣＋'
+    '〇零一二两三四五六七八九十百千万亿壹贰叁肆伍陆柒捌玖拾佰仟廿卅点第数几多余半初之负正')
 _LITERAL_NUMBER = r'[+-]?(?:[0-9]{1,3}(?:,[0-9]{3})+(?:\.[0-9]+)?|[0-9]+(?:\.[0-9]+)?|\.[0-9]+)'
 _LITERAL_QUANTITY = re.compile(r'(?<![a-z0-9.,^×*])(?P<number>' + _LITERAL_NUMBER + r')'
     r'(?:(?:\s*[×x*]\s*|\s+)10\s*\^\s*(?P<power>[+-]?[0-9]+)|[eE](?P<exponent>[+-]?[0-9]+))?'
@@ -579,6 +617,19 @@ def _literal_number(value):
 
 def _literal_spelling(text):
     return re.sub(r'\s+', '', unicodedata.normalize('NFKC', text))
+
+
+def _chinese_quantity_digits(text):
+    def digit(match):
+        index = match.start() - 1
+        while index >= 0 and text[index].isspace():
+            index -= 1
+        if index >= 0 and text[index] in _CHINESE_QUANTITY_BLOCKED:
+            return match.group()
+        # The leading space keeps the old token boundary: 'q12小时一次' must not become
+        # 'q12小时1次', which would stop the frequency q12h from being recognised.
+        return ' ' + _CHINESE_DIGITS[match.group(1)]
+    return _CHINESE_QUANTITY.sub(digit, text)
 
 
 def _writing_spelling_scan(text):
@@ -678,15 +729,17 @@ def literal_prose_audit(text, units, *, equivalences=True, spelling_version=LITE
         return match.group() if _DATE.match(match.string, start) else ' ' * len(match.group())
     scanned = re.sub(r'(?m)^[ \t]*(?:[0-9]+\.(?=[ \t])|[0-9]+[、)]|[（(][0-9]+[)）])[ \t]*',
         display_mask, scanned)
-    writing_spelling = equivalences and spelling_version in (WRITING_LITERAL_V2, WRITING_LITERAL_VERSION)
-    clock_spelling = equivalences and spelling_version == WRITING_LITERAL_VERSION
+    writing_spelling = equivalences and spelling_version in (WRITING_LITERAL_V2, WRITING_LITERAL_V3, WRITING_LITERAL_VERSION)
+    clock_spelling = equivalences and spelling_version in (WRITING_LITERAL_V3, WRITING_LITERAL_VERSION)
+    chinese_quantity = equivalences and spelling_version == WRITING_LITERAL_VERSION
     matcher, names = _drug_matcher([])
     if writing_spelling:
         scanned = _writing_spelling_scan(scanned)
     parsed = []
     if equivalences:
         for unit in units:
-            source = _writing_spelling_scan(unit['text']) if writing_spelling else unit['text']
+            source = _chinese_quantity_digits(unit['text']) if chinese_quantity else unit['text']
+            source = _writing_spelling_scan(source) if writing_spelling else source
             detected = _literal_mentions(source, matcher, names, writing_spelling=writing_spelling, clock_spelling=clock_spelling)
             keys = {m['_key'] for m in detected}
             if writing_spelling:
@@ -1430,15 +1483,22 @@ def validate_report(conn, run_id, raw, registry=None, *, medication_deliveries=(
             if 'record_refs' not in draft['facts'][index]:
                 draft = {**draft, 'facts': list(draft['facts'])}
                 draft['facts'][index] = fact
+        unwrapped_count = 0
         for index, fact in enumerate(draft['facts']):
             if index in invalid_facts:
                 continue
             path = f'facts[{index}]'
             refs, errors = [], []
             calculation = getattr(model_delivery, 'computations', {}).get(fact['fact_id'])
-            claims = [visible for claim in fact['record_refs']
-                      for visible in _visible_record_claims(conn, run_id, claim, model_delivery)]
-            for claim in claims:
+            claims, unwrapped = [], {}
+            for position, claim in enumerate(fact['record_refs']):
+                bare = (_unwrapped_record_claim(conn, run_id, claim)
+                        if getattr(model_delivery, 'skill_defined_scope', False) else None)
+                if bare:
+                    unwrapped[position] = True
+                claims += [(visible, position) for visible in
+                           _visible_record_claims(conn, run_id, bare or claim, model_delivery)]
+            for claim, position in claims:
                 from app.services.material_blocks.supplements import resolve_ref
                 if isinstance(claim, dict) and str(claim.get('source_ref', '')).startswith('sup_'):
                     ref, reason = resolve_ref(conn,run_id,claim,'patient_data',model_delivery)
@@ -1449,8 +1509,12 @@ def validate_report(conn, run_id, raw, registry=None, *, medication_deliveries=(
                     ref, reason = None, 'ref_not_delivered_to_model'
                 if reason:
                     errors.append(reason)
+                    if position in unwrapped:
+                        unwrapped[position] = False
+                        claim = fact['record_refs'][position]  # audit keeps the model's string
                     reject(path, reason, claim.get('source_ref') if isinstance(claim, dict) else None)
                 else: refs.append(ref)
+            unwrapped_count += sum(unwrapped.values())
             ref_error_count = len(errors)
             source_types = {r.get('channel') == 'supplemental_patient_data' for r in refs}
             if len(source_types) > 1: errors.append('supplement_role_mixed_fact')
@@ -1479,6 +1543,9 @@ def validate_report(conn, run_id, raw, registry=None, *, medication_deliveries=(
             if calculation and not errors:
                 report['facts'][-1].update(assertion=calculation['text'],
                     source_type='platform_calculation', calculation=deepcopy(calculation))
+        if unwrapped_count:
+            audit['warnings'].append('source_ref_unwrapped')
+            audit['source_ref_unwrapped_count'] = unwrapped_count
         verified = {f['fact_id'] for f in report['facts'] if f['record_evidence_status'] == 'verified'}
         matcher, names = _drug_matcher(report['facts'])
         for index, issue in enumerate(draft['issues']):

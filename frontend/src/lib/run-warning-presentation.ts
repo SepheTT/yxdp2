@@ -16,6 +16,7 @@ const WARNING_LABELS: Record<string, string> = {
   patient_record_model_text_unverified: "模型分析中的部分内容未核实到原文，请药师核对。",
   patient_record_items_omitted_needs_manual: "部分报告条目未通过核实，已省略，需要人工核对。",
   wrapped_output_unwrapped: "",
+  source_ref_unwrapped: "",
   tool_runtime_network_tools_disabled: "本次未开放联网查询。",
   tool_runtime_sqlite_tools_disabled: "本次运行未开放本地数据库工具。",
   tool_runtime_validation_tools_disabled: "本次运行未开放校验工具。",

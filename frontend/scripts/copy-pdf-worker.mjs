@@ -1,4 +1,4 @@
-import { copyFileSync, mkdirSync } from "node:fs";
+import { copyFileSync, cpSync, mkdirSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { createRequire } from "node:module";
 
@@ -13,5 +13,6 @@ const targetPath = join(process.cwd(), "public", "pdfjs", "pdf.worker.min.mjs");
 
 mkdirSync(dirname(targetPath), { recursive: true });
 copyFileSync(workerSource, targetPath);
+cpSync(join(dirname(workerSource), "..", "cmaps"), join(dirname(targetPath), "cmaps"), { recursive: true });
 
-process.stdout.write(`Copied pdf worker to ${targetPath}\n`);
+process.stdout.write(`Copied pdf worker and packed CMaps to ${dirname(targetPath)}\n`);

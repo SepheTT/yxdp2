@@ -46,6 +46,8 @@ def requirements(conn, adapter, version, shape, text, unit_id, *, verified_versi
     if not version:
         return []
     scopes = adapter.self_edit_scopes(version, shape, text, unit_id)
+    # The writing description outside every section is offered for editing, not cited as a unit's rule.
+    scopes.pop(getattr(adapter, 'OVERVIEW_KEY', None), None)
     instructions = adapter.self_edit_instructions(conn, version, set(scopes))
     candidates = []
     for target, scope in scopes.items():
@@ -445,6 +447,10 @@ def items(adapter_key, preview, units, *, read_excerpt=None, check_snapshot=None
             claims=parts, unit_ids=[unit['unit_id'] for unit in group], **comparison_fields)
         if adapter_key == 'record-writing':
             result[key]['writing'] = True
+            if (gap := view.get('name_list_coverage')) and gap.get('section_key') == scope:
+                # The evaluated section owns the list hits nobody could confirm were evaluated.
+                result[key]['name_list_gap'] = dict(section_title=gap['section_title'],
+                    uncovered=list(gap['uncovered']), undelivered=list(gap['undelivered']))
             paragraphs = []
             for index, unit in enumerate(group, 1):
                 claims = [part for part in parts if part['unit_id'] == unit['unit_id']]
@@ -654,8 +660,21 @@ def _file_delivery(conn, attempt, preview, trace, user_id):
 
 
 def run_facts(conn, adapter, attempt, preview, units, *, user_id):
+    if adapter.KEY != 'record-writing':
+        return _run_facts(conn, adapter, attempt, preview, units, user_id=user_id)
+    from app.services.patient_record_bound_snapshot import launch_reading_session
+
+    # Every citation of a writing run re-resolves against the same bound record.
+    # One read session loads its snapshot once instead of once per citation, as
+    # the publish gate does; ownership, source and version checks still run.
+    with launch_reading_session(conn, attempt['run_id']):
+        return _run_facts(conn, adapter, attempt, preview, units, user_id=user_id)
+
+
+def _run_facts(conn, adapter, attempt, preview, units, *, user_id):
     from app.core.database import fetch_one, loads_json
     from app.services.patient_record_access import saved_writing_excerpt_reader
+    from app.services.patient_record_bound_snapshot import active, reading_session
     from app.services.patient_record_result_contract import _record_ref
 
     row = fetch_one(conn, '''SELECT run_id,skill_version_id,status,trace_json,agent_trace_json,output_object_json,
@@ -686,6 +705,11 @@ def run_facts(conn, adapter, attempt, preview, units, *, user_id):
         if key not in originals:
             locator = dict(source_ref=claim.get('source_ref'), subrange=claim.get('subrange'))
             canonical, _ = _record_ref(conn, row['run_id'], locator) if claim.get('source_kind') == 'record' else (None, None)
+            if canonical is None and claim.get('source_kind') == 'record' and active() is not None:
+                # The shared session only saves repeated loads; a citation it cannot
+                # resolve gets the original full check, so results never differ.
+                with reading_session(None):
+                    canonical, _ = _record_ref(conn, row['run_id'], locator)
             originals[key] = canonical or {}
         return originals[key]
     children = {part['node_id']: part for part in (preview.get('result_completion') or {}).get('parts') or ()

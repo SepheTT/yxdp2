@@ -38,9 +38,8 @@ from app.services.document_ocr_quality import (
 from app.services.document_retrieval_projection_service import (
     EmptyProjectionError,
     build_document_retrieval_projection,
-    build_document_retrieval_projection_v3,
+    build_kb_retrieval_projection_v3,
     new_projection_id,
-    projection_v3_identity_hash,
     retrieval_payload,
     retrieval_payload_v3,
     validate_document_retrieval_projection_v3,
@@ -706,29 +705,33 @@ def _resolve_v3_derived_layers(
     conn.commit()
 
     embedding_identity = _embedding_identity_from_settings()
-    from app.services.document_reading_group_service import READING_GROUP_POLICY
-    from app.services.document_retrieval_projection_service import BODY_SOURCE_POLICY, TABLE_CONTINUATION_POLICY
-    from app.services.document_structure_contract import FIGURE_CAPTION_POLICY, FIGURE_TEXT_POLICY
-    projection_identity = projection_v3_identity_hash(
-        document_ir_hash=ir_hash,
-        annotation_hash=str(annotation["annotation_hash"]),
-        chunk_policy={
-            "tokenizer_version": contract.UNICODE_TOKENIZER_VERSION,
-            "child_max_tokens": contract.CHILD_TOKEN_CAP,
-            "token_overlap": contract.OVERSIZED_SENTENCE_OVERLAP_TOKENS,
-            "parent_max_tokens": contract.PARENT_TOKEN_CAP,
-            "sentence_boundary_policy": "unicode_sentence_then_oversized_token_window/v1",
-            "reading_group_policy": READING_GROUP_POLICY,
-            "body_source_policy": BODY_SOURCE_POLICY,
-            "table_continuation_policy": TABLE_CONTINUATION_POLICY,
-            "figure_text_policy": FIGURE_TEXT_POLICY,
-            "figure_caption_policy": FIGURE_CAPTION_POLICY,
-            **({EXCLUDED_PAGES: ocr_pages} if ocr_pages else {}),
-        },
-        lexical_analyzer_version=contract.LEXICAL_ANALYZER_VERSION,
+    # The active rules depend on the actual original-window boundaries.
+    # Build once in memory before looking up a reusable identity. A document
+    # whose derived content is unchanged keeps its historical policy identity.
+    previous_chunk_policy = None
+    active_projection_id = document.get("active_retrieval_projection_id")
+    if active_projection_id and document.get("active_parse_run_id") == parse_run_id:
+        active_row = fetch_one(
+            conn,
+            """SELECT * FROM document_retrieval_projections
+               WHERE projection_id=%s AND source_document_id=%s AND parse_run_id=%s
+                 AND status='active'""",
+            (active_projection_id, doc_id, parse_run_id),
+        )
+        if active_row and active_row.get("structure_annotation_id") == annotation["annotation_id"]:
+            previous = projection_repo.load_retrieval_projection(dict(active_row), document_ir=document_ir)
+            previous_chunk_policy = previous["chunk_policy"]
+    candidate = build_kb_retrieval_projection_v3(
+        document,
+        document_ir,
+        annotation,
+        projection_id=new_projection_id(),
         embedding_identity=embedding_identity,
-        table_page_safety_hash=str((table_page_safety or {}).get("receipt_hash") or ""),
+        table_page_safety=table_page_safety,
+        ocr_excluded_pages=ocr_pages,
+        previous_chunk_policy=previous_chunk_policy,
     )
+    projection_identity = candidate["projection_identity_hash"]
     heartbeat.fence(conn)
     requests.record_incremental_request_identity(
         conn,
@@ -755,23 +758,7 @@ def _resolve_v3_derived_layers(
         projection_outcome = "reused"
         target_write_token = str(projection_row["write_token"])
     else:
-        projection = build_document_retrieval_projection_v3(
-            document_ir,
-            annotation,
-            source_document_id=doc_id,
-            parse_run_id=parse_run_id,
-            projection_id=new_projection_id(),
-            embedding_identity=embedding_identity,
-            file_id=str(document.get("source_file_id") or ""),
-            visibility_scope=str(document.get("visibility_scope") or "user"),
-            owner_user_id=document.get("owner_user_id"),
-            folder_id=document.get("folder_id"),
-            doc_title=str(document.get("doc_title") or ""),
-            doc_version=str(document.get("doc_version") or "uploaded"),
-            table_page_safety=table_page_safety,
-            figure_text_policy=FIGURE_TEXT_POLICY,
-            ocr_excluded_pages=ocr_pages,
-        )
+        projection = candidate
         if str(projection.get("projection_identity_hash") or "") != projection_identity:
             raise CanonicalIngestError(
                 contract.STAGE_RETRIEVAL_PROJECTION_BUILT,
@@ -1197,8 +1184,10 @@ def _verify_three_way_v3(
     parse_run_id: str,
     projection: dict[str, Any],
     write_token: str,
+    require_active_evidence: bool = False,
+    require_verified_local: bool = False,
 ) -> dict[str, Any]:
-    """Compare exact projection child identities across local, PG and Qdrant."""
+    """Compare exact projection identities, plus literal evidence for active reads."""
     from app.core.config import get_settings
     from app.retrieval.pg_fts import list_retrieval_chunk_identities_by_run
     from app.retrieval.vector_qdrant import scroll_qdrant_chunk_identities_by_run
@@ -1207,12 +1196,13 @@ def _verify_three_way_v3(
     _validate_projection_parent_membership(projection)
     projection_id = str(projection["projection_id"])
     expected = {_v3_identity_tuple(chunk) for chunk in projection.get("chunks") or []}
+    active_columns = ", evidence_text, projection_status" if require_active_evidence or require_verified_local else ""
     local_rows = fetch_all(
         conn,
-        """SELECT kb_chunk_id, evidence_text_hash, search_text_hash, source_unit_id,
-                  semantic_parent_id, child_order_in_parent, source_ref_json,
-                  projection_id, projection_write_token
-             FROM kb_chunks
+        f"""SELECT kb_chunk_id, evidence_text_hash, search_text_hash, source_unit_id,
+                   semantic_parent_id, child_order_in_parent, source_ref_json,
+                   projection_id, projection_write_token{active_columns}
+              FROM kb_chunks
             WHERE doc_id = %s AND parse_run_id = %s AND projection_id = %s
               AND projection_write_token = %s""",
         (doc_id, parse_run_id, projection_id, write_token),
@@ -1252,6 +1242,18 @@ def _verify_three_way_v3(
             "three_way_mismatch",
             ";".join(f"{name}:{len(comparisons[name])}!={len(expected)}" for name in problems),
         )
+    if require_active_evidence or require_verified_local:
+        expected_evidence = {chunk["chunk_id"]: chunk["evidence_text"] for chunk in projection["chunks"]}
+        local_evidence = {
+            row["kb_chunk_id"]: row["evidence_text"]
+            for row in local_rows if row["projection_status"] == "verified"
+        }
+        if require_verified_local and local_evidence != expected_evidence:
+            raise CanonicalIngestError(contract.STAGE_VERIFIED, "rollback_target_unavailable", "local_rows")
+    if require_active_evidence:
+        searchable = {row["chunk_id"] for row in pg_rows if row.get("is_searchable")}
+        if local_evidence != expected_evidence or searchable != set(expected_evidence):
+            raise CanonicalIngestError(contract.STAGE_VERIFIED, "active_evidence_mismatch", projection_id)
     return {
         "doc_id": doc_id,
         "parse_run_id": parse_run_id,
@@ -1766,6 +1768,49 @@ def activate_projection_pair(
             contract.STAGE_ACTIVATED, "projection_receipt_mismatch", str(exc)
         ) from exc
 
+    repair_meta = None
+    projection_rule_replay = {}
+    cell_text_readback = None
+    if request_row.get("structure_repair_id"):
+        repair_meta = fetch_one(
+            conn,
+            "SELECT * FROM document_structure_repairs WHERE repair_id=%s",
+            (request_row["structure_repair_id"],),
+        )
+        if (repair_meta or {}).get("repair_kind") == "page_text":
+            from app.services.document_page_text_repair_service import PageTextRepairError, guard_page_text_activation
+
+            try:
+                guard_page_text_activation(conn, dict(request_row), parse_run_id, projection, dict(repair_meta))
+            except PageTextRepairError as exc:
+                raise CanonicalIngestError(contract.STAGE_ACTIVATED, exc.code) from exc
+
+        elif (repair_meta or {}).get("repair_kind") == "table":
+            from app.services import document_local_table_repair as local
+
+            payload = loads_json(repair_meta.get("repair_payload_json"), {})
+            if local.is_local_payload(payload):
+                try:
+                    projection_rule_replay = local.guard_activation(
+                        conn, _load_document(conn, doc_id), request_row, parse_run_id,
+                        projection, repair_meta, payload,
+                    )
+                    if local.cell_text.is_cell_edit(payload['edit']):
+                        from app.services.document_table_cell_readback import read_pair
+
+                        old = read_pair(conn, doc_id, current_parse, current_projection, state='active')
+                        new = read_pair(conn, doc_id, parse_run_id, projection_id,
+                                        state='verified', expected_projection=projection)
+                        if (old['projection_hash'] != payload['base']['base_projection_hash']
+                                or old['ir_hash'] != payload['base']['base_document_ir_hash']
+                                or old['raw_artifact_hash'] != payload['base']['raw_artifact_hash']
+                                or new['raw_artifact_hash'] != old['raw_artifact_hash']
+                                or new['write_token'] != write_token):
+                            local.cell_text.reject('readback_pair_changed')
+                        cell_text_readback = {'old': old, 'new': new}
+                except local.DocumentStructureRepairError as exc:
+                    raise CanonicalIngestError(contract.STAGE_ACTIVATED, exc.code) from exc
+
     if current_projection and current_projection != projection_id:
         _supersede_active_projection(
             conn,
@@ -1817,7 +1862,7 @@ def activate_projection_pair(
     )
     execute(
         conn,
-        """UPDATE kb_documents
+        f"""UPDATE kb_documents
               SET active_parse_run_id = %s,
                   active_retrieval_projection_id = %s,
                   latest_parse_run_id = %s,
@@ -1827,7 +1872,7 @@ def activate_projection_pair(
                   lifecycle_hash = NULL,
                   index_status = 'success', parse_status = 'success', is_searchable = TRUE,
                   availability_state = %s, ingest_warning_codes_json = %s,
-                  current_ingest_request_id = NULL, active_job_id = NULL,
+                  current_ingest_request_id = {'current_ingest_request_id' if cell_text_readback else 'NULL'}, active_job_id = NULL,
                   last_ingest_stage = %s, last_parse_error_text = NULL,
                   last_index_error_text = NULL,
                   graph_status = %s, graph_entity_count = COALESCE(%s, graph_entity_count),
@@ -1857,28 +1902,22 @@ def activate_projection_pair(
             parse_run_id,
         ),
     )
-    if request_row.get("structure_repair_id"):
-        repair_meta = fetch_one(
-            conn,
-            "SELECT repair_kind FROM document_structure_repairs WHERE repair_id=%s",
-            (request_row["structure_repair_id"],),
-        )
-        if (repair_meta or {}).get("repair_kind") == "text_supplement":
-            from app.services.text_supplement_service import audit
+    if (repair_meta or {}).get("repair_kind") == "text_supplement":
+        from app.services.text_supplement_service import audit
 
-            frozen_ir = ir_repo.load_document_ir(conn, parse_run_id)["document_ir"]
-            audit(
-                conn,
-                "served",
-                request_row["structure_repair_id"],
-                doc_id,
-                {
-                    "parse_run_id": parse_run_id,
-                    "projection_id": projection_id,
-                    "operations": frozen_ir.get("text_supplement_operations") or [],
-                },
-                str(request_row.get("created_by") or "system"),
-            )
+        frozen_ir = ir_repo.load_document_ir(conn, parse_run_id)["document_ir"]
+        audit(
+            conn,
+            "served",
+            request_row["structure_repair_id"],
+            doc_id,
+            {
+                "parse_run_id": parse_run_id,
+                "projection_id": projection_id,
+                "operations": frozen_ir.get("text_supplement_operations") or [],
+            },
+            str(request_row.get("created_by") or "system"),
+        )
     from app.services.document_identity_service import refresh_after_activation
     refresh_after_activation(conn, doc_id)
     from app.services.document_distillation_lifecycle_service import (
@@ -1906,15 +1945,18 @@ def activate_projection_pair(
             "local_searchable_count": expected_count,
             "pg_searchable_count": int(pg_searchable),
             "document_knowledge_reconciliation": reconciliation,
+            **({"projection_rule_replay": projection_rule_replay} if projection_rule_replay else {}),
+            **({"cell_text_pre_cutover_readback": cell_text_readback} if cell_text_readback else {}),
         },
     )
-    requests.finish_request_fenced(
-        conn,
-        request_id=request_id,
-        lease_owner_token=lease_owner_token,
-        lease_epoch=lease_epoch,
-        status=request_status,
-    )
+    if not cell_text_readback:
+        requests.finish_request_fenced(
+            conn,
+            request_id=request_id,
+            lease_owner_token=lease_owner_token,
+            lease_epoch=lease_epoch,
+            status=request_status,
+        )
     return {
         "availability_state": availability,
         "active_parse_run_id": parse_run_id,
@@ -1927,6 +1969,7 @@ def activate_projection_pair(
         ),
         "document_knowledge_reconciliation": reconciliation,
         "verification": verification,
+        **({"cell_text_readback": cell_text_readback} if cell_text_readback else {}),
     }
 
 
@@ -2076,6 +2119,27 @@ def _parse_ocr_quality(conn: Any, doc_id: str, parse_run_id: str) -> dict | None
     return (row or {}).get("ocr_quality_json")
 
 
+def _candidate_pdf_ocr_quality(conn: Any, doc_id: str, parse_run_id: str, bundle: dict) -> dict:
+    if (bundle.get("manifest") or {}).get("structure_repair_id"):
+        base = fetch_one(
+            conn,
+            """SELECT base.ocr_quality_json
+                 FROM document_parse_runs candidate
+                 JOIN document_structure_repairs repair ON repair.repair_id = candidate.structure_repair_id
+                     AND repair.source_document_id = candidate.source_document_id
+                 JOIN document_parse_runs base ON base.parse_run_id = repair.base_parse_run_id
+                     AND base.source_document_id = candidate.source_document_id
+                WHERE candidate.parse_run_id = %s AND candidate.source_document_id = %s
+                  AND repair.repair_kind = 'text_supplement'""",
+            (parse_run_id, doc_id),
+        )
+        if base is not None:
+            # A legacy base without a receipt served all pages. Persist that
+            # decision explicitly, including when rebuilding an older supplement.
+            return loads_json(base["ocr_quality_json"], None) or {"outcome": "ok", "hits": []}
+    return check_document_ir(bundle["document_ir"], is_pdf=True)
+
+
 def _rollback_ocr_warnings(document: dict, quality: dict | None) -> str:
     warnings = set(loads_json(document.get("ingest_warning_codes_json"), []) or [])
     warnings.discard(REJECT_CODE)
@@ -2154,36 +2218,18 @@ def rollback_active_parse_run(
     return {"doc_id": doc_id, "active_parse_run_id": target_parse_run_id}
 
 
-def rollback_active_projection_pair(
+def prepare_projection_pair_switch(
     conn: Any,
     *,
     doc_id: str,
     target_parse_run_id: str,
     target_projection_id: str,
-    expected_current_active_parse_run_id: str,
-    expected_current_active_projection_id: str,
-    actor: str = "system",
-) -> dict[str, Any]:
-    """Rollback only to an exact verified projection pair; never infer a target."""
-    from app.retrieval.pg_fts import set_retrieval_chunks_searchable_by_run
+    lock_projection: bool = False,
+) -> tuple[dict[str, Any], dict[str, Any] | None, dict[str, Any], dict[str, Any]]:
+    """Verify artifacts and index membership before a package takes the document lock."""
     from app.services import document_retrieval_projection_repository_service as projection_repo
     from app.services import document_structure_annotation_repository_service as annotation_repo
 
-    document = fetch_one(
-        conn,
-        """SELECT doc_id, active_parse_run_id, active_retrieval_projection_id, ingest_warning_codes_json
-             FROM kb_documents WHERE doc_id = %s FOR UPDATE""",
-        (doc_id,),
-    )
-    if not document:
-        raise CanonicalIngestError(contract.STAGE_ACTIVATED, "document_missing", doc_id)
-    if (
-        str(document.get("active_parse_run_id") or "")
-        != str(expected_current_active_parse_run_id or "")
-        or str(document.get("active_retrieval_projection_id") or "")
-        != str(expected_current_active_projection_id or "")
-    ):
-        raise CanonicalIngestError(contract.STAGE_ACTIVATED, "active_pointer_changed", doc_id)
     quality = _parse_ocr_quality(conn, doc_id, target_parse_run_id)
     if (quality or {}).get("outcome") == UNRELIABLE:
         raise CanonicalIngestError(contract.STAGE_ACTIVATED, REJECT_CODE, REPLACE_SOURCE_MESSAGE)
@@ -2191,7 +2237,7 @@ def rollback_active_projection_pair(
         conn,
         """SELECT * FROM document_retrieval_projections
             WHERE projection_id = %s AND source_document_id = %s AND parse_run_id = %s
-              AND status IN ('verified','superseded') FOR UPDATE""",
+              AND status IN ('verified','superseded')""" + (" FOR UPDATE" if lock_projection else ""),
         (target_projection_id, doc_id, target_parse_run_id),
     )
     if not target:
@@ -2226,6 +2272,7 @@ def rollback_active_projection_pair(
         parse_run_id=target_parse_run_id,
         projection=projection,
         write_token=str(target["write_token"]),
+        require_verified_local=True,
     )
     expected_count = int(target.get("chunk_count") or 0)
     if (
@@ -2236,6 +2283,56 @@ def rollback_active_projection_pair(
         raise CanonicalIngestError(
             contract.STAGE_ACTIVATED, "rollback_target_unavailable", "record_counts"
         )
+    return target, quality, projection, verification
+
+
+def rollback_active_projection_pair(
+    conn: Any,
+    *,
+    doc_id: str,
+    target_parse_run_id: str,
+    target_projection_id: str,
+    expected_current_active_parse_run_id: str,
+    expected_current_active_projection_id: str,
+    actor: str = "system",
+    refresh_identity: bool = True,
+    prepared: tuple[dict[str, Any], dict[str, Any] | None, dict[str, Any], dict[str, Any]] | None = None,
+) -> dict[str, Any]:
+    """Rollback only to an exact verified projection pair; never infer a target."""
+    from app.retrieval.pg_fts import set_retrieval_chunks_searchable_by_run
+
+    document = fetch_one(
+        conn,
+        """SELECT doc_id, active_parse_run_id, active_retrieval_projection_id, ingest_warning_codes_json
+             FROM kb_documents WHERE doc_id = %s FOR UPDATE""",
+        (doc_id,),
+    )
+    if not document:
+        raise CanonicalIngestError(contract.STAGE_ACTIVATED, "document_missing", doc_id)
+    if (
+        str(document.get("active_parse_run_id") or "")
+        != str(expected_current_active_parse_run_id or "")
+        or str(document.get("active_retrieval_projection_id") or "")
+        != str(expected_current_active_projection_id or "")
+    ):
+        raise CanonicalIngestError(contract.STAGE_ACTIVATED, "active_pointer_changed", doc_id)
+    if prepared is None:
+        prepared = prepare_projection_pair_switch(
+            conn, doc_id=doc_id, target_parse_run_id=target_parse_run_id,
+            target_projection_id=target_projection_id, lock_projection=True,
+        )
+    else:
+        point_in_time_target = fetch_one(
+            conn,
+            """SELECT * FROM document_retrieval_projections
+                 WHERE projection_id=%s AND source_document_id=%s AND parse_run_id=%s
+                   AND status IN ('verified','superseded') FOR UPDATE""",
+            (target_projection_id, doc_id, target_parse_run_id),
+        )
+        if point_in_time_target != prepared[0]:
+            raise CanonicalIngestError(contract.STAGE_ACTIVATED, "rollback_target_changed", target_projection_id)
+    target, quality, projection, verification = prepared
+    expected_count = int(target.get("chunk_count") or 0)
     local_verified = fetch_one(
         conn,
         """SELECT COUNT(*) AS n FROM kb_chunks
@@ -2328,8 +2425,10 @@ def rollback_active_projection_pair(
             doc_id,
         ),
     )
-    from app.services.document_identity_service import refresh_after_activation
-    refresh_after_activation(conn, doc_id)
+    if refresh_identity:
+        from app.services.document_identity_service import refresh_after_activation
+
+        refresh_after_activation(conn, doc_id)
     logger.info(
         "Rolled back doc=%s active pair %s/%s -> %s/%s by %s",
         doc_id,
@@ -2345,6 +2444,119 @@ def rollback_active_projection_pair(
         "active_retrieval_projection_id": target_projection_id,
         "verification": verification,
     }
+
+
+def _locked_active_pair(conn, doc_id):
+    row = fetch_one(conn, """SELECT active_parse_run_id, active_retrieval_projection_id
+        FROM kb_documents WHERE doc_id=%s FOR UPDATE""", (doc_id,)) or {}
+    return {'parse_run_id': row.get('active_parse_run_id'),
+            'projection_id': row.get('active_retrieval_projection_id')}
+
+
+def _cell_text_post_cutover(conn, *, doc_id, request_id, owner_token, lease_epoch):
+    """Finish a committed cell edit only after independent active/retained reads.
+
+    The pre-cutover receipt is committed with the pointer while the request is
+    still running. A reclaimed request can resume here without staging again.
+    """
+    from app.services.document_table_cell_readback import verify_retained_pair
+
+    fence = dict(request_id=request_id, lease_owner_token=owner_token, lease_epoch=lease_epoch)
+    row = requests.assert_lease(conn, **fence)
+    actual = _locked_active_pair(conn, doc_id)
+
+    def fail(code, observed, current, rollback_status):
+        failure = {'code': code, 'observed_pair': observed, 'actual_pair': current,
+                   'rollback_status': rollback_status}
+        requests.finish_request_fenced(conn, **fence, status=contract.REQUEST_FAILED,
+                                      failure_stage=contract.STAGE_ACTIVATED, failure_code=code,
+                                      failure_detail=dumps_json(failure))
+        conn.commit()
+        return {'status': 'failed', 'stage': contract.STAGE_ACTIVATED, **failure}
+
+    try:
+        receipt = requests.load_stage_receipts(row)[contract.STAGE_ACTIVATED]
+        inputs, outputs = receipt['inputs'], receipt['outputs']
+        contract.replay_stage_receipt(receipt, stage=contract.STAGE_ACTIVATED, request_id=request_id,
+                                      lease_epoch=receipt['lease_epoch'], inputs=inputs, outputs=outputs)
+        pre = outputs['cell_text_pre_cutover_readback']
+        old, new = pre['old'], pre['new']
+        old_pair = {key: old[key] for key in ('parse_run_id', 'projection_id')}
+        new_pair = {key: new[key] for key in ('parse_run_id', 'projection_id')}
+        if (old_pair != {'parse_run_id': row['expected_old_active_parse_run_id'],
+                         'projection_id': row['expected_old_active_retrieval_projection_id']}
+                or new_pair != {'parse_run_id': row['target_parse_run_id'], 'projection_id': row['target_projection_id']}):
+            raise ValueError('pair_changed')
+    except (KeyError, ValueError, TypeError):
+        return fail('local_table_cell_readback_pair_changed', actual, actual, 'skipped_invalid_pre_cutover_receipt')
+
+    def record(extra):
+        requests.record_stage(conn, **fence, stage=contract.STAGE_ACTIVATED,
+                              inputs=inputs, outputs={**outputs, **extra})
+
+    if outputs.get('cell_text_rollback_committed_pair') == old_pair:
+        prior = outputs['cell_text_cutover_failure']
+        if actual != old_pair:
+            return fail(prior['code'], prior['observed_pair'], actual, 'rolled_back_then_advanced')
+        try:
+            verify_retained_pair(conn, doc_id, old, state='active')
+        except Exception as exc:
+            conn.rollback()
+            actual = _locked_active_pair(conn, doc_id)
+            return fail(prior['code'], prior['observed_pair'], actual,
+                        'rollback_or_readback_failed:' + getattr(exc, 'code', type(exc).__name__))
+        return fail(prior['code'], prior['observed_pair'], actual, 'restored_and_verified')
+
+    try:
+        if actual != new_pair:
+            raise CanonicalIngestError(contract.STAGE_ACTIVATED, 'active_pointer_changed')
+        verify_retained_pair(conn, doc_id, new, state='active')
+        verify_retained_pair(conn, doc_id, old, state='superseded')
+        record({'cell_text_post_cutover_readback': pre})
+        requests.finish_request_fenced(conn, **fence, status=contract.REQUEST_SUCCESS)
+        conn.commit()
+        return {'status': 'success', 'parse_run_id': new_pair['parse_run_id'],
+                'projection_id': new_pair['projection_id'], 'chunk_count': new['chunk_count'],
+                'availability_state': outputs['availability_state'], 'cell_text_readback': pre}
+    except requests.LeaseLost:
+        raise
+    except Exception as exc:
+        code = getattr(exc, 'code', 'local_table_cell_post_cutover_readback_failed')
+        failed_pair = actual
+        conn.rollback()
+
+    # Re-lock after releasing the failed read transaction. Never roll back a
+    # third party's publication, even if it happened during the failed read.
+    actual = _locked_active_pair(conn, doc_id)
+    rollback_status = 'skipped_active_pair_changed'
+    if actual == new_pair:
+        try:
+            requests.assert_lease(conn, **fence)
+            verify_retained_pair(conn, doc_id, old, state='superseded')
+            rollback_active_projection_pair(
+                conn, doc_id=doc_id, target_parse_run_id=old_pair['parse_run_id'],
+                target_projection_id=old_pair['projection_id'],
+                expected_current_active_parse_run_id=new_pair['parse_run_id'],
+                expected_current_active_projection_id=new_pair['projection_id'],
+            )
+            verify_retained_pair(conn, doc_id, old, state='active')
+            record({'cell_text_cutover_failure': {'code': code, 'observed_pair': failed_pair},
+                    'cell_text_rollback_committed_pair': old_pair})
+            conn.commit()
+            actual = _locked_active_pair(conn, doc_id)
+            if actual != old_pair:
+                rollback_status = 'rolled_back_then_advanced'
+            else:
+                verify_retained_pair(conn, doc_id, old, state='active')
+                rollback_status = 'restored_and_verified'
+        except requests.LeaseLost:
+            raise
+        except Exception as exc:
+            conn.rollback()
+            actual = _locked_active_pair(conn, doc_id)
+            rollback_status = 'rollback_or_readback_failed:' + getattr(exc, 'code', type(exc).__name__)
+
+    return fail(code, failed_pair, actual, rollback_status)
 
 
 # ── Failure bookkeeping (D8) ─────────────────────────────────────────
@@ -2585,6 +2797,14 @@ def run_canonical_ingest(conn: Any, *, request_id: str, cancel_event: Any = None
     ).start()
 
     try:
+        # A cell edit may have committed its pointer just before a worker
+        # disconnected. The receipt identifies the exact pending cutover.
+        activated = requests.load_stage_receipts(claimed).get(contract.STAGE_ACTIVATED) or {}
+        if (activated.get('outputs') or {}).get('cell_text_pre_cutover_readback'):
+            stage = contract.STAGE_ACTIVATED
+            return {'request_id': request_id, **_cell_text_post_cutover(
+                conn, doc_id=doc_id, request_id=request_id, owner_token=owner_token, lease_epoch=lease_epoch,
+            )}
         document = _load_document(conn, doc_id)
         execute(
             conn,
@@ -2623,7 +2843,6 @@ def run_canonical_ingest(conn: Any, *, request_id: str, cancel_event: Any = None
             from app.parsing.anydoc_contract import ANYDOC_VERSION
             policy_snapshot = {**policy_snapshot, "binary_word_parser": f"anydoc/{ANYDOC_VERSION}/v1"}
             resolved = {**resolved, "snapshot": policy_snapshot}
-        warning_codes = list(resolved["warning_codes"])
         identity_hash = contract.parse_input_identity_hash(
             source_file_sha256=str(document.get("file_sha256") or ""),
             effective_parse_strategy=str(resolved["effective_strategy"]),
@@ -2650,8 +2869,9 @@ def run_canonical_ingest(conn: Any, *, request_id: str, cancel_event: Any = None
             heartbeat=heartbeat,
         )
         stage = contract.STAGE_IR_PERSISTED
+        warning_codes = list(resolved["warning_codes"])
         document_ir = bundle["document_ir"]
-        quality = check_document_ir(document_ir, is_pdf=True) if is_pdf else None
+        quality = _candidate_pdf_ocr_quality(conn, doc_id, parse_run_id, bundle) if is_pdf else None
         warning_codes.extend(
             _document_ir_warning_codes(
                 document_ir,
@@ -3248,6 +3468,12 @@ def _run_v3_projection_flow(
                 (document["source_file_id"],),
             )
         conn.commit()
+        post = {}
+        if activation.get('cell_text_readback'):
+            post = _cell_text_post_cutover(conn, doc_id=doc_id, request_id=request_id,
+                                           owner_token=owner_token, lease_epoch=lease_epoch)
+            if post['status'] != 'success':
+                return {'request_id': request_id, **post}
         return {
             "request_id": request_id,
             "status": "success",
@@ -3264,6 +3490,7 @@ def _run_v3_projection_flow(
             "reused_parse_run": reused_parse_run,
             "annotation_outcome": layer["annotation_outcome"],
             "projection_outcome": layer["projection_outcome"],
+            **post,
         }
     except (CanonicalIngestError, requests.LeaseLost, EmptyProjectionError):
         raise
@@ -3347,7 +3574,7 @@ def _resolve_parse_run(
         repair_id = str(claimed.get("structure_repair_id") or "").strip()
         repair = fetch_one(
             conn,
-            """SELECT repair_hash,base_parse_run_id,source_document_id
+            """SELECT repair_hash,base_parse_run_id,source_document_id,repair_kind,repair_payload_json
                  FROM document_structure_repairs WHERE repair_id=%s""",
             (repair_id,),
         )
@@ -3368,7 +3595,8 @@ def _resolve_parse_run(
         base_run = fetch_one(
             conn,
             """SELECT parse_fact_identity_hash,base_parse_fact_identity_hash,
-                      parse_plan_hash,parser_backend
+                      parse_plan_hash,parser_backend,parse_policy_snapshot_json,
+                      source_file_id,source_file_sha256,parse_strategy
                  FROM document_parse_runs
                 WHERE parse_run_id=%s AND source_document_id=%s
                   AND parse_status IN ('success','partial')""",
@@ -3385,14 +3613,53 @@ def _resolve_parse_run(
             or base_run.get("parse_fact_identity_hash")
             or ""
         )
-        if not base_identity or base_identity != parse_fact_identity_hash:
+        from app.services.document_local_table_repair import is_local_payload
+
+        page_text_repair = repair.get("repair_kind") == "page_text"
+        local_table = repair.get("repair_kind") == "table" and is_local_payload(
+            loads_json(repair.get("repair_payload_json"), {}))
+        text_supplement = repair.get("repair_kind") == "text_supplement"
+        repair_outcome = "manual_structure_repair"
+        repair_base_identity = base_identity
+        if page_text_repair or local_table:
+            from app.services.document_page_text_repair_service import REPAIR_SOURCE
+
+            if page_text_repair:
+                repair_outcome = REPAIR_SOURCE
+            repair_base_identity = str(base_run.get("parse_fact_identity_hash") or "")
+        if page_text_repair or local_table or text_supplement:
+            frozen_policy = loads_json(base_run.get("parse_policy_snapshot_json"), {}) or {}
+            frozen_strategy = base_run.get("parse_strategy")
+            if (
+                not base_identity or not repair_base_identity
+                or base_run.get("source_file_id") != document.get("source_file_id")
+                or base_run.get("source_file_sha256") != document.get("file_sha256")
+                or not isinstance(frozen_policy, dict)
+                or not frozen_strategy
+                or frozen_policy.get("effective_strategy") != frozen_strategy
+            ):
+                if page_text_repair or local_table:
+                    raise CanonicalIngestError(contract.STAGE_REQUEST_CREATED, "page_repair_stale_base_identity")
+                raise CanonicalIngestError(contract.STAGE_REQUEST_CREATED, "structure_repair_stale_identity", target)
+            # Successive supplements preserve the root identity of the parsed facts.
+            if text_supplement and base_identity != contract.parse_fact_identity_hash(
+                source_file_sha256=str(document.get("file_sha256") or ""),
+                effective_parse_strategy=frozen_strategy,
+                parse_policy_snapshot=frozen_policy,
+            ):
+                raise CanonicalIngestError(contract.STAGE_REQUEST_CREATED, "structure_repair_stale_identity", target)
+            resolved_policy.update(
+                snapshot=frozen_policy, effective_strategy=frozen_strategy,
+                warning_codes=[], structure_capability_degraded=not structured_tables_trustworthy(frozen_policy),
+            )
+        elif not base_identity or base_identity != parse_fact_identity_hash:
             raise CanonicalIngestError(
                 contract.STAGE_REQUEST_CREATED,
                 "structure_repair_stale_identity",
                 target,
             )
         repair_identity = contract.structure_repair_parse_fact_identity_hash(
-            base_parse_fact_identity_hash=base_identity,
+            base_parse_fact_identity_hash=repair_base_identity,
             repair_hash=str(repair.get("repair_hash") or ""),
         )
         parse_run_id = contract.new_parse_run_id()
@@ -3420,7 +3687,7 @@ def _resolve_parse_run(
                 document.get("source_file_id"),
                 document.get("file_sha256"),
                 str(resolved_policy["effective_strategy"]),
-                str(base_run.get("parser_backend") or "unknown") + ",manual_structure_repair",
+                str(base_run.get("parser_backend") or "unknown") + "," + repair_outcome,
                 str(base_run.get("parse_plan_hash") or ""),
                 str(claimed.get("created_by") or "system"),
                 now,
@@ -3451,7 +3718,7 @@ def _resolve_parse_run(
                 "base_parse_run_id": target,
                 "structure_repair_id": repair_id,
             },
-            outputs={"outcome": "manual_structure_repair", "parse_status": "success"},
+            outputs={"outcome": repair_outcome, "parse_status": "success"},
         )
         conn.commit()
         try:
@@ -3481,9 +3748,11 @@ def _resolve_parse_run(
             table_page_safety=bundle.get("table_page_safety"),
             table_page_alignment=bundle.get("table_page_alignment"),
         )
-        from app.services.document_parse_orchestrator_service import persist_document_ir_rows
+        from app.services.document_parse_orchestrator_service import persist_document_ir_rows, persist_page_coverage
 
         heartbeat.fence(conn)
+        if page_text_repair or local_table:
+            persist_page_coverage(conn, parse_run_id=parse_run_id, receipt=bundle["document_ir"].get("page_coverage"))
         persist_document_ir_rows(
             conn,
             parse_run_id=parse_run_id,
@@ -3499,11 +3768,13 @@ def _resolve_parse_run(
         execute(
             conn,
             """UPDATE document_parse_runs
-                  SET parse_status='success',document_ir_hash=%s,
+                  SET parse_status=%s,document_ir_hash=%s,
                       raw_artifact_hash=%s,table_asset_hash=%s,coverage_state_hash=%s,
                       artifact_paths_json=%s,updated_at=%s
                 WHERE parse_run_id=%s""",
             (
+                ("partial" if page_text_repair and (bundle["document_ir"].get("page_coverage") or {}).get("missing_page_numbers")
+                 else "success"),
                 str(bundle["document_ir"].get("ir_hash") or ""),
                 persisted.get("raw_artifact_hash") or None,
                 table_asset_hash,

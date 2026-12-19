@@ -1,4 +1,5 @@
 "use client";
+import { CitationReviewNotice } from "@/components/knowledge-sources/CitationReviewNotice";
 import {ItemReviewControl} from '@/components/result-view/ItemReviews';
 import {CheckCompletion} from "./CheckCompletion";
 import type {CheckCompletionValue} from "@/lib/check-result-completion";
@@ -71,7 +72,10 @@ export function CheckRunnerReport({report, frozenRefs, initialView = "report", o
       {report.basis.filter(b=>cell.basis_ids.includes(b.basis_id)).map(b=><div key={b.basis_id} className="space-y-2">
         <p>{b.title}{b.page_no ? ` · 第${b.page_no}页` : ''}</p>
         <blockquote className="whitespace-pre-wrap">{b.text}</blockquote>
-        {['skill_kb','hospital'].includes(b.locator.provider || '') && <Button size="sm" variant="outline" onClick={()=>setSelected(b.source_ref)}>查看更多原文</Button>}
+        {['skill_kb','hospital'].includes(b.locator.provider || '') && <>
+          <Button size="sm" variant="outline" onClick={()=>setSelected(b.source_ref)}>查看更多原文</Button>
+          <CitationReviewNotice owner={skillRunKnowledgeSourceOwner(report.binding.run_id)} sourceRef={b.source_ref} page={b.page_no}/>
+        </>}
       </div>)}
       {report.pairs.filter(p=>cell.pair_ids.includes(p.pair_id)).map(p=><div key={p.pair_id}>
         <p>{p.status_label} · {p.level_label}</p><blockquote className="whitespace-pre-wrap">{p.mechanism}</blockquote><p>{p.source}</p>

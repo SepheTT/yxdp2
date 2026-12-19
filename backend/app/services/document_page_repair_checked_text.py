@@ -1,0 +1,715 @@
+"""Prepare and verify a page draft against two text readings and its active IR."""
+from __future__ import annotations
+
+import json
+import re
+import unicodedata
+from collections import defaultdict
+from difflib import SequenceMatcher
+from pathlib import PurePosixPath
+
+from app.services.document_distillation_scope import canonical_hash, sha256_uri
+from app.services.document_page_repair_review import ReviewError, box_valid, union
+from app.services.document_page_repair_structure import structure_box
+from app.services.document_page_repair_text_alignment import SUP, Corpus, Part, alignment_tokens, criticals, normalize, units
+from app.services.text_supplement_contract import page_image_bbox
+
+METHOD = "page_checked_text/v2"
+LOCATION_VERSION = "checked_text_locations/v1"
+MODEL = "Qwen4-35B-A3B-NoThinking"
+EVIDENCE_ERROR = "page_repair_checked_text_evidence_invalid"
+ADJUDICATION_ERROR = "page_repair_checked_text_adjudication_invalid"
+SPLICE_ERROR = "page_repair_checked_text_splice_invalid"
+CONTEXT = 20
+ADJACENT = 4
+SPLICE_CONTEXT = 10
+OCR_AGENT = "RapidOCR"
+PLAIN_FOOTNOTES = "plain_footnotes/v1"
+_PLAIN_LETTERS = {char: value for char, value in SUP.items() if chr(value).isalpha()}
+_RAISED_DIGITS = str.maketrans("0123456789", "⁰¹²³⁴⁵⁶⁷⁸⁹")
+_LATEX_FOOTNOTE = re.compile(r"\$?\^(?:\{([a-h]{1,2})\}|([a-h])(?![a-zA-Z]))\$?")
+_FOOTNOTE_DELIMITER = re.compile(r"\$([a-h]{1,2})\$|(?<=[a-h])\$(?![\w$])|\$(?=[a-h]{1,2}(?![a-zA-Z0-9]))")
+_SPLICE_ARTIFACT = re.compile(
+    r"□|�|【\s*[?？]\s*】|\\[A-Za-z]+|[\^_]\{|\$[^\s$]*\$|\$(?!\d)"
+    r"|`|[，。、；：,.!?！？;]{2,}|(?m:^[ \t]*[，。、；：,;]+[ \t]*$)")
+_DELIMITERS = {"(": ")", "（": "）", "[": "]", "［": "］", "【": "】", "{": "}"}
+
+
+class SpliceReviewError(ReviewError):
+    def __init__(self, findings):
+        super().__init__(SPLICE_ERROR)
+        self.findings = findings
+
+
+def checked_literal(text):
+    return "".join(text.splitlines())
+
+
+def old_units(current_units, render, source_items=()):
+    from app.services.document_page_text_repair_service import VISUAL_KINDS, _block_order, _coordinates
+
+    image = _coordinates(render)
+    page_no = render["page_no"]
+    blocks = current_units["blocks"]
+    ordered = []
+    for block in blocks:
+        if (block.get("text") or "").strip() and block.get("block_kind") not in VISUAL_KINDS:
+            ordered.append((_block_order(block), [{
+                "id": block["block_id"], "sha256": canonical_hash(block),
+                "text": block["text"], "bbox": page_image_bbox(block, image)[0],
+            }]))
+    cells = defaultdict(list)
+    for cell in current_units.get("table_cells", []):
+        if (cell.get("text") or "").strip():
+            cells[cell["table_id"]].append(cell)
+    for table in current_units.get("tables", []):
+        identifier = table["table_id"]
+        table_box = structure_box(table, page_no, image, blocks, source_items)
+        page_orders = table.get("page_order_index_by_page") or {}
+        order = page_orders.get(str(page_no), page_orders.get(page_no, _block_order(table)))
+        rows = []
+        for cell in sorted(cells.pop(identifier, []), key=lambda item: (item["row_index"], item["column_index"])):
+            box = page_image_bbox(cell, image)[0]
+            rows.append({"id": cell["cell_id"], "sha256": canonical_hash(cell), "text": cell["text"],
+                         "bbox": box or table_box, "box_scope": "cell" if box else "table"})
+        ordered.append((order, rows))
+    if cells:
+        raise ReviewError(EVIDENCE_ERROR)
+    return [row for _, rows in sorted(ordered, key=lambda item: item[0]) for row in rows]
+
+
+def _page_readings(page):
+    from app.services.document_page_repair_whole_page import checked_reader_output
+
+    try:
+        evidence = page["checked_text"]
+        render = page["render"]
+        qwen = checked_reader_output(evidence["qwen"], render)
+        ocr = evidence["rapidocr"]
+        rapid, old = ocr["lines"], evidence["old_units"]
+        if (ocr["status"] != "complete" or ocr["render"] != render
+                or not isinstance(ocr["engine_version"], str) or not ocr["engine_version"].strip()
+                or not isinstance(rapid, list) or not rapid or not isinstance(old, list)
+                or any(not box_valid(row["bbox"]) for row in rapid)
+                or any(row["bbox"] is not None and not box_valid(row["bbox"]) for row in old)
+                or any(not isinstance(row["text"], str) or not row["text"].strip() for row in [*rapid, *old])
+                or len({row["id"] for row in old}) != len(old)):
+            raise ValueError
+    except ReviewError:
+        raise
+    except (AttributeError, KeyError, TypeError, ValueError) as exc:
+        raise ReviewError(EVIDENCE_ERROR) from exc
+    old_stream = Corpus([Part(row["text"], row["id"]) for row in old])
+    new_stream = units(qwen)
+    if not new_stream.key:
+        raise ReviewError(EVIDENCE_ERROR)
+    return old_stream, new_stream, rapid
+
+
+def _edit_spans(old, new):
+    old_tokens, old_spans = alignment_tokens(old)
+    new_tokens, new_spans = alignment_tokens(new)
+    pending = None
+    for tag, a, b, c, d in SequenceMatcher(None, old_tokens, new_tokens, autojunk=False).get_opcodes():
+        if tag == "equal":
+            continue
+        start = old_spans[a][0] if a < len(old_spans) else len(old)
+        end = old_spans[b - 1][1] if b > a else start
+        left = new_spans[c][0] if c < len(new_spans) else len(new)
+        right = new_spans[d - 1][1] if d > c else left
+        if pending and start - pending[1] <= ADJACENT and left - pending[3] <= ADJACENT:
+            pending = (pending[0], end, pending[2], right)
+        else:
+            if pending:
+                yield pending
+            pending = (start, end, left, right)
+    if pending:
+        yield pending
+
+
+def _line_links(lines, corpus, *, coverage=False, excluded=(), reserved=None):
+    """Assign occurrences once, using the census thresholds for OCR lookup."""
+    candidates = []
+    for index, row in enumerate(lines, 1):
+        if index in excluded:
+            continue
+        key = normalize(row["text"])[0]
+        width = len(key)
+        minimum = (.94 if width >= 6 else 1) if coverage else (
+            .74 if width >= 9 else .78 if width >= 6 else 1)
+        hits = corpus.hits(key, minimum)
+        if coverage:
+            hits = [hit for hit in hits if criticals(key) == criticals(corpus.key[hit.start:hit.end])]
+        if reserved is not None:
+            hits = [hit for hit in hits if not any(reserved[hit.start:hit.end])]
+        if hits:
+            candidates.append((index, key, hits))
+
+    links = {}
+    used = bytearray(len(corpus.key))
+    for index, key, hits in sorted(candidates, key=lambda item: (len(item[2]) > 1, -item[2][0].score, -len(item[1]))):
+        available = [hit for hit in hits if sum(used[hit.start:hit.end]) <= .15 * (hit.end - hit.start)]
+        if not available:
+            continue
+        if not coverage and len(hits) > 1:
+            box = lines[index - 1]["bbox"]
+            neighbors = [hit for other, (hit, _) in links.items()
+                         if abs(lines[other - 1]["bbox"][1] - box[1]) < 50
+                         and abs(lines[other - 1]["bbox"][0] - box[0]) < 240]
+            # Arbitrary duplicate occurrences are usable for line counts, but
+            # cannot identify the original line for a vote or crop.
+            if not neighbors:
+                continue
+            available.sort(key=lambda hit: min(abs(other.start - hit.start) for other in neighbors))
+            if min(abs(other.start - available[0].start) for other in neighbors) >= 150:
+                continue
+        hit = available[0]
+        used[hit.start:hit.end] = b"\1" * (hit.end - hit.start)
+        links[index] = (hit, key)
+    return links
+
+
+def _ocr_support(stream, links, start, end):
+    evidence, covered = set(), set()
+    for index, (hit, key) in links.items():
+        if not (hit.start < end and start < hit.end if start < end else hit.start < start < hit.end):
+            continue
+        edits = SequenceMatcher(None, stream.key[hit.start:hit.end], key, autojunk=False).get_opcodes()
+        local_start, local_end = start - hit.start, end - hit.start
+        if start == end:
+            if any(tag == "equal" and a < local_start < b for tag, a, b, _, _ in edits):
+                covered.add(start)
+                evidence.add(index)
+        elif not any(tag != "equal" and (max(a, local_start) < min(b, local_end)
+                     or (a == b and local_start <= a <= local_end)) for tag, a, b, _, _ in edits):
+            covered.update(range(max(start, hit.start), min(end, hit.end)))
+            evidence.add(index)
+    return evidence if len(covered) == max(1, end - start) else set()
+
+
+def _ocr_location(links, start, end):
+    overlapping = {index for index, (hit, _) in links.items()
+                   if hit.start < end and start < hit.end or start == end and hit.start < start < hit.end}
+    if overlapping:
+        return overlapping, set()
+    before = [(hit.end, index) for index, (hit, _) in links.items() if 0 <= start - hit.end <= CONTEXT]
+    after = [(hit.start, index) for index, (hit, _) in links.items() if 0 <= hit.start - end <= CONTEXT]
+    return set(), ({max(before)[1]} if before else set()) | ({min(after)[1]} if after else set())
+
+
+def _line_reference(lines, indices):
+    return [{"line": index, "bbox": lines[index - 1]["bbox"], "text": lines[index - 1]["text"]}
+            for index in sorted(indices)]
+
+
+def _difference_rows(old, new, lines):
+    old_links = _line_links(lines, old)
+    new_links = _line_links(lines, new)
+    old_raw, old_offsets = old.raw_and_offsets()
+    new_raw, new_offsets = new.raw_and_offsets()
+    for number, (a, b, c, d) in enumerate(_edit_spans(old.key, new.key), 1):
+        support_old = _ocr_support(old, old_links, a, b)
+        support_new = _ocr_support(new, new_links, c, d)
+        old_local, old_anchors = _ocr_location(old_links, a, b)
+        new_local, new_anchors = _ocr_location(new_links, c, d)
+        vote = "pending"
+        if bool(support_old) != bool(support_new):
+            vote = "keep_old" if support_old else "candidate_new"
+        if "�" in old.key[a:b] + new.key[c:d]:
+            vote = "pending"
+        local = support_old | support_new | old_local | new_local
+        anchors = old_anchors | new_anchors if not local else set()
+        locations = _line_reference(lines, local or anchors)
+        yield {
+            "id": f"d{number:04d}", "kind": "difference", "vote": vote,
+            "old_span": [a, b], "qwen_span": [c, d],
+            "old_unit_ids": [part.identity for part in old.details_by_span(
+                a if a < b else max(0, a - 1), b if a < b else b + 1)],
+            "old_ir": old_raw[old_offsets[a][0]:old_offsets[b - 1][1]] if a < b else "",
+            "qwen4": new_raw[new_offsets[c][0]:new_offsets[d - 1][1]] if c < d else "",
+            "old_context": [old.excerpt(max(0, a - CONTEXT), a), old.excerpt(b, b + CONTEXT)],
+            "qwen_context": [new.excerpt(max(0, c - CONTEXT), c), new.excerpt(d, d + CONTEXT)],
+            "rapidocr_lines": locations,
+            "location_basis": "ocr_line" if local else "neighboring_ocr_line" if anchors else "page",
+            "bbox": union([row["bbox"] for row in locations]) if locations else None,
+            "supports_old": sorted(support_old), "supports_new": sorted(support_new),
+        }
+
+
+def _default_decision(row, lines):
+    new = row["vote"] == "candidate_new"
+    indices = row["supports_new"] if new else row["supports_old"]
+    return {"id": row["id"], "reviewer": OCR_AGENT, "text": row["qwen4"] if new else row["old_ir"],
+            "basis": _line_reference(lines, indices)}
+
+
+def _gap(raw, offsets, position):
+    left = offsets[position - 1][1] if position else 0
+    right = offsets[position][0] if position < len(offsets) else len(raw)
+    return left, right, raw[left:right]
+
+
+def _edge_text(old, new, text, *, leading, preserve_break):
+    # Preserve a visual row break when the reader flattened the table to spaces.
+    gap = old if old.strip() == new.strip() and (preserve_break or "\n" not in new or "\n" in old) else new
+    edge = text.lstrip()[:1] if leading else text.rstrip()[-1:]
+    if edge and unicodedata.category(edge).startswith(("P", "S")):
+        # A reviewed literal may already include the delimiter that normalized
+        # alignment treated as context. Give that occurrence one owner.
+        edge_gap = gap.rstrip() if leading else gap.lstrip()
+        marker = edge_gap[-1:] if leading else edge_gap[:1]
+        if marker and unicodedata.normalize("NFKC", edge) == unicodedata.normalize("NFKC", marker):
+            gap = gap[:len(edge_gap) - 1] + gap[len(edge_gap):] if leading else (
+                gap[:len(gap) - len(edge_gap)] + edge_gap[1:])
+    return gap
+
+
+def _paired_suffix(old, new, old_left, new_right, b, d):
+    # An insertion may move the opening delimiter to the other side of the
+    # inserted token. Keep both halves of the literal from the same reading.
+    old_close = _DELIMITERS.get(old_left.strip())
+    new_close = _DELIMITERS.get(new_right.strip())
+    if not old_close or not new_close or old_close == new_close:
+        return None
+    raw, offsets = old
+    new_raw, new_offsets = new
+    old_start = offsets[b][0] if b < len(offsets) else len(raw)
+    new_start = new_offsets[d][0] if d < len(new_offsets) else len(new_raw)
+    old_end = raw.find(old_close, old_start, old_start + SPLICE_CONTEXT)
+    new_end = new_raw.find(new_close, new_start, new_start + SPLICE_CONTEXT)
+    if min(old_end, new_end) < 0 or raw[old_start:old_end] != new_raw[new_start:new_end]:
+        return None
+    return old_end + 1, new_raw[new_start:new_end + 1]
+
+
+def _custom_overlap(text, raw, new_raw, row, start, end, new_start, new_end):
+    for size in range(SPLICE_CONTEXT, 0, -1):
+        prefix = raw[max(0, start - size):start]
+        if (len(prefix) == size and prefix.strip() and prefix == new_raw[max(0, new_start - size):new_start]
+                and text.startswith(prefix) and not row["qwen4"].startswith(prefix)):
+            start -= size
+            break
+    for size in range(SPLICE_CONTEXT, 0, -1):
+        suffix = raw[end:end + size]
+        if (len(suffix) == size and suffix.strip() and suffix == new_raw[new_end:new_end + size]
+                and text.endswith(suffix) and not row["qwen4"].endswith(suffix)):
+            end += size
+            break
+    return start, end
+
+
+def _apply_differences(old, new, differences, decisions, *, edits=None):
+    raw, offsets = old.raw_and_offsets()
+    new_raw, new_offsets = new.raw_and_offsets()
+    pieces = []
+    cursor = length = 0
+    for row in differences:
+        a, b = row["old_span"]
+        c, d = row["qwen_span"]
+        decision = decisions.get(row["id"])
+        if decision is None or checked_literal(decision["text"]) == checked_literal(row["old_ir"]):
+            continue
+        start, old_start, old_left = _gap(raw, offsets, a)
+        _, end, old_right = _gap(raw, offsets, b)
+        new_start, _, new_left = _gap(new_raw, new_offsets, c)
+        _, new_end, new_right = _gap(new_raw, new_offsets, d)
+        if a == b:
+            old_right = ""
+        if c == d:
+            new_right = ""
+        text = decision["text"]
+        custom = decision.get("choice", "custom") == "custom" and decision["reviewer"] != OCR_AGENT
+        if custom:
+            start, end = _custom_overlap(text, raw, new_raw, row, start, end, new_start, new_end)
+            # These are reader presentation delimiters adjacent to the replaced
+            # token. The adjudicated literal supplies its own presentation.
+            new_left = new_left.replace("`", "")
+            if re.search(r"[\^_]\{", row["qwen4"]):
+                new_left = new_left.replace("$", "")
+                new_right = new_right.replace("$", "")
+        if start < cursor <= old_start:
+            # The edit on the other side of this gap already supplied it.
+            start, old_left, new_left = cursor, "", ""
+        if start < cursor:
+            raise ReviewError(ADJUDICATION_ERROR)
+        left = _edge_text(old_left, new_left, text, leading=True, preserve_break=a != b)
+        right = _edge_text(old_right, new_right, text, leading=False, preserve_break=a != b)
+        existing_left = raw[max(cursor, start - SPLICE_CONTEXT):start] + left
+        close = _DELIMITERS.get(existing_left.rstrip()[-1:])
+        if close and old_right.strip() == close and not right.strip() and close not in text:
+            # A reader can stop partway into a field. Its voted interior does
+            # not own a closing delimiter that pairs with retained context.
+            right = old_right
+        if a == b and (suffix := _paired_suffix((raw, offsets), (new_raw, new_offsets), old_left, new_right, b, d)):
+            end, literal = suffix
+            right += literal
+        length += start - cursor
+        replacement_end = length + len(left) + len(text) + len(right)
+        if edits is not None:
+            edits.append((start, end, length, replacement_end, decision, row["old_unit_ids"]))
+        length = replacement_end
+        pieces.extend(piece for piece in (raw[cursor:start], left, text, right) if piece)
+        cursor = end
+    pieces.append(raw[cursor:])
+    boundaries, position = [], 0
+    for piece in pieces[:-1]:
+        position += len(piece)
+        boundaries.append(position)
+    return "".join(pieces), boundaries
+
+
+def _format_checked_text(text, style):
+    if style is None:
+        return text
+    if style != PLAIN_FOOTNOTES:
+        raise ReviewError(ADJUDICATION_ERROR)
+    text = _LATEX_FOOTNOTE.sub(lambda match: match[1] or match[2], text)
+    text = _FOOTNOTE_DELIMITER.sub(lambda match: match[1] or "", text)
+    text = re.sub(r"\\times\b", "×", text)
+    text = re.sub(r"\^\{(\d+)\}", lambda match: match[1].translate(_RAISED_DIGITS), text)
+    text = re.sub(r"_\{\\mathrm\{([\w/,]+)\}\}", r"\1", text)
+    return text.translate(_PLAIN_LETTERS)
+
+
+def splice_findings(text, boundaries, *, retained_artifacts=()):
+    findings = {}
+    artifacts = list(_SPLICE_ARTIFACT.finditer(text))
+    boundaries = sorted(set(boundaries))
+    for boundary in boundaries:
+        start, end = max(0, boundary - SPLICE_CONTEXT), min(len(text), boundary + SPLICE_CONTEXT)
+        window = text[start:end]
+        matches = [(match.start(), match[0], "artifact") for match in artifacts
+                   if match.start() < end and start < match.end()]
+        left, right = text[start:boundary], text[boundary:end]
+        for size in range(min(len(left), len(right)), 0, -1):
+            repeated = right[:size]
+            if (left.endswith(repeated) and repeated.isalpha()
+                    and (size > 1 or "\u3400" <= repeated <= "\u9fff")):
+                matches.append((boundary - size, repeated * 2, "repeat"))
+                break
+        for offset, literal, kind in matches:
+            findings.setdefault((offset, literal, kind), {
+                "offset": offset, "kind": kind, "text": literal, "boundary": boundary, "context": window})
+    # A proof may separate a previously detected artifact from its join. Only
+    # recheck regex matches overlapping characters retained from that artifact.
+    for match in artifacts:
+        if any(start < match.end() and match.start() < end for start, end in retained_artifacts):
+            offset, end = match.span()
+            findings.setdefault((offset, match[0], "artifact"), {
+                "offset": offset, "kind": "artifact", "text": match[0],
+                "boundary": min(boundaries, key=lambda boundary: abs(boundary - offset)),
+                "context": text[max(0, offset - SPLICE_CONTEXT):end + SPLICE_CONTEXT]})
+    return list(findings.values())
+
+
+def _transfer_boundaries(boundaries, opcodes, old_length, new_length):
+    offsets = [c + min(offset - a, d - c) for _, a, b, c, d in opcodes
+               for offset in boundaries if a <= offset < b]
+    if old_length in boundaries:
+        offsets.append(new_length)
+    return offsets
+
+
+def _assemble_checked_text(old, new, differences, decisions, style, *, trace=None):
+    edits = [] if trace is not None else None
+    raw, boundaries = _apply_differences(old, new, differences, decisions, edits=edits)
+    if trace is not None:
+        trace.append((old.raw_and_offsets()[0], raw, edits))
+    final = _format_checked_text(raw, style)
+    if final != raw:
+        # Transfer joins through the declared display convention. The draft is
+        # still built solely from source ranges and explicit decisions.
+        formatting = SequenceMatcher(None, raw, final, autojunk=False).get_opcodes()
+        if trace is not None:
+            trace.append((raw, final, [(a, b, c, d, None, []) for tag, a, b, c, d in formatting if tag != "equal"]))
+        boundaries = _transfer_boundaries(boundaries, formatting, len(raw), len(final))
+    return final, boundaries
+
+
+def assemble_checked_text(old, new, differences, decisions, style, *, trace=None):
+    final, boundaries = _assemble_checked_text(old, new, differences, decisions, style, trace=trace)
+    return final, splice_findings(final, boundaries)
+
+
+def _require_clean_splices(findings):
+    if findings:
+        raise SpliceReviewError(findings)
+
+
+def _proof_entries(page, evidence):
+    proof = evidence.get("page_proof")
+    if proof is None:
+        return []
+    # Keep the raw proof with the approval so replay can verify the exact bytes
+    # even after the authoring directory is moved.
+    path = proof["path"]
+    content = proof["content"]
+    if (not isinstance(path, str) or not path.strip() or "\x00" in path
+            or PurePosixPath(path).is_absolute() or ".." in PurePosixPath(path).parts or "\\" in path
+            or not isinstance(content, str) or sha256_uri(content) != proof["sha256"]
+            or proof["image_sha256"] != page["render"]["image_sha256"]):
+        raise ValueError
+    entries = json.loads(content)
+    if (not isinstance(entries, list) or not entries or any(
+            entry["type"] not in {"wrong", "missing", "unclear"}
+            or not isinstance(entry["where"], str) or not entry["where"].strip() for entry in entries)):
+        raise ValueError
+    return entries
+
+
+def _proof_entry(entries, row):
+    index = row["proof_entry"]
+    if type(index) is not int or not 0 <= index < len(entries) or row["reviewer"] == OCR_AGENT:
+        raise ValueError
+    return entries[index]
+
+
+def apply_page_proof(page, draft, lines, *, trace=None, boundaries=()):
+    """Replay image-backed character ranges against the assembled page draft."""
+    evidence = page["checked_text"]
+    # Repeats are checked across the transferred join itself. Artifacts can be
+    # some distance from that join, so retain their original literal ranges.
+    artifacts = [(row["offset"], row["offset"] + len(row["text"]))
+                 for row in splice_findings(draft, boundaries) if row["kind"] == "artifact"]
+    try:
+        entries = _proof_entries(page, evidence)
+        rows = evidence.get("page_adjudications", [])
+        if not isinstance(rows, list):
+            raise ValueError
+        used = set()
+        for row in evidence["adjudications"]:
+            if "proof_entry" in row:
+                entry = _proof_entry(entries, row)
+                if (entry["type"] == "unclear") != (row.get("choice") == "unclear"):
+                    raise ValueError
+                used.add(row["proof_entry"])
+        for row in evidence["line_adjudications"]:
+            if "proof_entry" in row:
+                _proof_entry(entries, row)
+                used.add(row["proof_entry"])
+        pieces, joins, edits, unchanged_ranges = [], [], [], []
+        cursor = length = 0
+        for row in rows:
+            _check_decision(row, lines)
+            entry = _proof_entry(entries, row)
+            start, end = row["span"]
+            before, after = row["before"], row["text"]
+            if (type(start) is not int or type(end) is not int or not cursor <= start < end <= len(draft)
+                    or draft[start:end] != before
+                    or (entry["type"] == "unclear") != (before == after)):
+                raise ValueError
+            used.add(row["proof_entry"])
+            unchanged = draft[cursor:start]
+            pieces.extend((unchanged, after))
+            joins.extend(length + offset - cursor for offset in boundaries if cursor <= offset < start)
+            unchanged_ranges.append((cursor, start, length))
+            length += len(unchanged)
+            inside = [offset - start for offset in boundaries if start <= offset < end]
+            if before != after:
+                joins.extend((length, length + len(after)))
+                edits.append((start, end, length, length + len(after), row, []))
+                # A proof edit may leave an earlier splice inside its range.
+                # Check that join in the revised literal as well as both new edges.
+                if inside or any(low < end and start < high for low, high in artifacts):
+                    opcodes = SequenceMatcher(None, before, after, autojunk=False).get_opcodes()
+                    inside = _transfer_boundaries(inside, opcodes, len(before), len(after))
+                    unchanged_ranges.extend((start + a, start + b, length + c)
+                                            for tag, a, b, c, _ in opcodes if tag == "equal")
+            else:
+                unchanged_ranges.append((start, end, length))
+            joins.extend(length + offset for offset in inside)
+            length += len(after)
+            cursor = end
+        if len(used) != len(entries):
+            raise ValueError
+        pieces.append(draft[cursor:])
+        joins.extend(length + offset - cursor for offset in boundaries if cursor <= offset)
+        unchanged_ranges.append((cursor, len(draft), length))
+    except (AttributeError, KeyError, TypeError, ValueError) as exc:
+        raise ReviewError(ADJUDICATION_ERROR) from exc
+    final = "".join(pieces)
+    if trace is not None:
+        trace.append((draft, final, edits))
+    retained_artifacts = []
+    for left, right, destination in unchanged_ranges:
+        for low, high in artifacts:
+            start, end = max(left, low), min(right, high)
+            if start < end:
+                retained_artifacts.append((destination + start - left, destination + end - left))
+    return final, splice_findings(final, joins, retained_artifacts=retained_artifacts)
+
+
+def _missing_lines(lines, final, *, excluded=(), occupied=()):
+    corpus = Corpus([Part(line) for line in final.splitlines(keepends=True)])
+    # Map the reviewed raw character ranges to the same normalized stream used
+    # by the OCR census. Manual ownership is exclusive, including partial hits.
+    reserved = bytearray(len(corpus.key))
+    position = 0
+    for part, offsets, (start, _) in zip(corpus.parts, corpus.offsets, corpus.spans, strict=True):
+        for index, (low, high) in enumerate(offsets, start):
+            reserved[index] = any(position + low < end and begin < position + high for begin, end in occupied)
+        position += len(part.text)
+    return set(range(1, len(lines) + 1)) - set(excluded) - _line_links(
+        lines, corpus, coverage=True, excluded=excluded, reserved=reserved).keys()
+
+
+def _omission(lines, number):
+    line = _line_reference(lines, [number])[0]
+    return {"id": f"l{number:04d}", "kind": "missing_line", "vote": "pending",
+            "bbox": line["bbox"], "rapidocr_lines": [line], "location_basis": "ocr_line"}
+
+
+def prepare_evidence(page):
+    return _prepare(*_page_readings(page))
+
+
+def _prepare(old, new, lines):
+    differences = list(_difference_rows(old, new, lines))
+    defaults = [_default_decision(row, lines) for row in differences if row["vote"] != "pending"]
+    provisional, _ = _apply_differences(old, new, differences, {row["id"]: row for row in defaults})
+    omissions = [_omission(lines, number) for number in sorted(_missing_lines(lines, provisional))]
+    return differences, omissions, defaults
+
+
+def _check_decision(row, lines):
+    from app.services.document_page_repair_whole_page import UNKNOWN
+
+    if (not isinstance(row["text"], str) or UNKNOWN.search(row["text"])
+            or not isinstance(row["reviewer"], str) or not row["reviewer"].strip()
+            or not isinstance(row["basis"], list) or not row["basis"]):
+        raise ValueError
+    for item in row["basis"]:
+        if not box_valid(item["bbox"]):
+            raise ValueError
+        if "line" in item:
+            number = item["line"]
+            if type(number) is not int or not 1 <= number <= len(lines) or item != _line_reference(lines, [number])[0]:
+                raise ValueError
+
+
+def _verify_line_dispositions(rows, lines, final, *, trace=None):
+    by_id = {}
+    inserts = {}
+    covered_ranges = []
+    try:
+        for row in rows:
+            _check_decision(row, lines)
+            identifier = row["id"]
+            number = int(identifier[1:])
+            if (identifier != f"l{number:04d}" or not 1 <= number <= len(lines) or number in by_id
+                    or row["reviewer"] == OCR_AGENT
+                    or _line_reference(lines, [number])[0] not in row["basis"]
+                    or row["action"] not in ("insert", "dismiss", "covered")):
+                raise ValueError
+            if row["action"] == "insert":
+                position = row["offset"]
+                if (type(position) is not int or not 0 <= position <= len(final) or position in inserts
+                        or not normalize(row["text"])[0]):
+                    raise ValueError
+                inserts[position] = row
+            elif row["action"] == "dismiss":
+                if row["text"] or not isinstance(row["reason"], str) or not row["reason"].strip():
+                    raise ValueError
+            else:
+                position = row["offset"]
+                end = position + len(row["text"]) if type(position) is int else 0
+                if (not normalize(row["text"])[0] or type(position) is not int or position < 0
+                        or final[position:end] != row["text"]
+                        or any(max(position, low) < min(end, high) for low, high in covered_ranges)):
+                    raise ValueError
+                covered_ranges.append((position, end))
+            by_id[number] = row
+    except (AttributeError, IndexError, KeyError, TypeError, ValueError) as exc:
+        raise ReviewError(ADJUDICATION_ERROR) from exc
+
+    # Recount after difference and page-proof adjudications, when their final
+    # literals and offsets are known. A reviewed occurrence can be owned only
+    # once. Reallocate automatic matches around explicit covered ranges.
+    excluded = {number for number, row in by_id.items() if row["action"] != "insert"}
+    missing = _missing_lines(lines, final, excluded=excluded, occupied=covered_ranges)
+    if not (by_id.keys() - excluded) <= missing:
+        raise ReviewError(ADJUDICATION_ERROR)
+
+    original = final
+    for position, row in sorted(inserts.items(), reverse=True):
+        text = row["text"]
+        if any(low < position < high for low, high in covered_ranges):
+            raise ReviewError(ADJUDICATION_ERROR)
+        final = final[:position] + text + final[position:]
+        _require_clean_splices(splice_findings(final, [position, position + len(text)]))
+    edits, shift = [], 0
+    for position, row in sorted(inserts.items()):
+        end = position + shift + len(row["text"])
+        edits.append((position, position, position + shift, end, row, []))
+        shift += len(row["text"])
+    occupied = [(start, end) for _, _, start, end, _, _ in edits]
+    for low, high in covered_ranges:
+        shift = sum(len(row["text"]) for pos, row in inserts.items() if pos <= low)
+        occupied.append((low + shift, high + shift))
+    if trace is not None:
+        trace.append((original, final, edits))
+    if _missing_lines(lines, final, excluded=by_id, occupied=occupied):
+        raise ReviewError("page_repair_checked_text_ocr_line_undisposed")
+    return final
+
+
+def text_layout(page):
+    return {"version": LOCATION_VERSION, "image_sha256": page["render"]["image_sha256"],
+            "regions": [{"region_id": row["region_id"], "bbox": row["bbox"]} for row in page["coverage"]]}
+
+
+def check_image(png, page):
+    if sha256_uri(png) != page["render"]["image_sha256"]:
+        raise ReviewError("page_repair_image_layout_changed")
+
+
+def reconstruct_checked_text(page, *, trace=None):
+    if page.get("structure_operations"):
+        raise ReviewError("page_repair_checked_text_structure_change_unsupported")
+    evidence = page["checked_text"]
+    if evidence.get("cell_adjudications", []) != []:
+        raise ReviewError("page_repair_active_table_requires_structure_repair")
+    old, new, lines = _page_readings(page)
+    differences, omissions, defaults = _prepare(old, new, lines)
+    if evidence.get("differences") != differences or evidence.get("omissions") != omissions:
+        raise ReviewError("page_repair_checked_text_differences_changed")
+    expected = {row["id"] for row in differences}
+    automated = {row["id"]: row for row in defaults}
+    decisions = {}
+    try:
+        for row in evidence["adjudications"]:
+            _check_decision(row, lines)
+            identifier = row["id"]
+            if (identifier in decisions or identifier not in expected
+                    or row["reviewer"] == OCR_AGENT and row != automated.get(identifier)):
+                raise ValueError
+            decisions[identifier] = row
+    except (AttributeError, KeyError, TypeError, ValueError) as exc:
+        raise ReviewError(ADJUDICATION_ERROR) from exc
+    if decisions.keys() != expected:
+        raise ReviewError("page_repair_checked_text_needs_adjudication")
+    if not isinstance(evidence.get("line_adjudications"), list):
+        raise ReviewError(ADJUDICATION_ERROR)
+    for row in differences:
+        decision = decisions[row["id"]]
+        if decision.get("choice") == "unclear" and decision["text"] != row["old_ir"]:
+            raise ReviewError(ADJUDICATION_ERROR)
+    final, boundaries = _assemble_checked_text(old, new, differences, decisions, evidence.get("text_format"), trace=trace)
+    final, findings = apply_page_proof(page, final, lines, trace=trace, boundaries=boundaries)
+    _require_clean_splices(findings)
+    final = _verify_line_dispositions(evidence["line_adjudications"], lines, final, trace=trace)
+    return differences, omissions, final
+
+
+def verify_destinations(page):
+    from app.services.document_page_repair_whole_page import UNKNOWN
+
+    differences, omissions, final = reconstruct_checked_text(page)
+    actual = "\n".join(row["text"] for row in sorted(page["coverage"], key=lambda row: row["order"]))
+    if UNKNOWN.search(actual) or checked_literal(actual) != checked_literal(final):
+        raise ReviewError("page_repair_checked_text_destination_changed")
+    coverage = {row["region_id"]: row["text"] for row in page["coverage"]}
+    for block in page["body_blocks"]:
+        if checked_literal(block["text"]) != "".join(checked_literal(coverage[i]) for i in block["region_ids"]):
+            raise ReviewError("page_repair_checked_text_destination_changed")
+    return {"differences": differences, "omissions": omissions, "final_text": actual}

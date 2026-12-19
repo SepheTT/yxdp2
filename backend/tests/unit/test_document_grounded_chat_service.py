@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import asyncio
 import copy
 import json
 import inspect
@@ -7,9 +8,12 @@ import hashlib
 import re
 import tempfile
 import unittest
+from contextlib import nullcontext
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import patch
+
+import httpx
 from pydantic import ValidationError
 
 from app.services.document_grounded_chat_service import (
@@ -2161,6 +2165,70 @@ class DocumentGroundedChatServiceTests(unittest.TestCase):
             rag.call_args.kwargs["scope"]["exclude_raw_structural_candidates"]
         )
 
+    def test_multi_document_turn_keeps_original_timeout_for_legacy_source_backfill(self) -> None:
+        run_id = "legacy-run"
+        session = {"document_context_json": {
+            "context_type": "distilled_document_set_qa",
+            "documents": [{"document_id": "doc-a", "run_id": run_id}],
+        }}
+        settings = SimpleNamespace(
+            vector_backend="qdrant",
+            qdrant_url="https://qdrant.example",
+            qdrant_collection="chunks",
+            embedding_model_name="test-embedding",
+            embedding_model_revision="test-revision",
+            embedding_api_base="https://embedding.example/v1",
+            embedding_api_key="test-key",
+            embedding_timeout_seconds=30,
+            embedding_dim=2,
+        )
+
+        async def collect_turn():
+            return [event async for event in chat_api._handle_multi_document_grounded_turn(
+                session_id=_TEST_SESSION_ID,
+                session=session,
+                user_message="问题",
+                user_id=_TEST_ACTOR_USER_ID,
+            )]
+
+        with tempfile.TemporaryDirectory() as tmp:
+            run_dir = Path(tmp) / run_id
+            run_dir.mkdir()
+            (run_dir / "source_manifest.json").write_text('{"document_id": "doc-a"}', encoding="utf-8")
+            (run_dir / "document_ir.json").write_text(json.dumps({"blocks": [
+                {"block_id": "b1", "text": "First paragraph."},
+                {"block_id": "b2", "text": "Second paragraph."},
+            ]}), encoding="utf-8")
+            with (
+                patch.object(chat_api, "get_conn", return_value=nullcontext(_trusted_chat_conn())),
+                patch.object(chat_api, "_require_session_owner", return_value=session),
+                patch.object(chat_api, "append_message", return_value={"message_id": "assistant-1"}),
+                patch("app.services.document_distillation_lifecycle_service.validate_document_set_context"),
+                patch("app.services.document_retrieval_gateway.authorize_document_source_index_runs", return_value=(run_id,)),
+                patch("app.services.document_grounded_chat_service._workbench_run_dir", return_value=run_dir),
+                patch("app.services.document_grounded_chat_service.run_dual_layer_rag", return_value={
+                    "answerability": "none", "selected_candidates": [], "retrieval_mode": "lexical_only",
+                }) as rag,
+                patch("app.services.document_source_retrieval_service.replace_retrieval_chunks_by_run", return_value=2),
+                patch("app.services.document_source_retrieval_service.delete_qdrant_by_run"),
+                patch("app.retrieval.vector_qdrant.get_settings", return_value=settings),
+                patch("app.retrieval.vector_qdrant._ensure_qdrant_collection", return_value=True),
+                patch("app.retrieval.vector_qdrant._qdrant_request") as vector_write,
+                patch("app.llm.embedding.get_settings", return_value=settings),
+                patch("app.llm.embedding._post", side_effect=httpx.ReadTimeout("simulated timeout")) as post,
+            ):
+                events = asyncio.run(collect_turn())
+            receipt = json.loads((run_dir / "document_source_index_receipt.json").read_text(encoding="utf-8"))
+
+        post.assert_called_once()
+        self.assertEqual(["First paragraph.", "Second paragraph."], post.call_args.args[1]["input"])
+        self.assertEqual(30, post.call_args.args[3])
+        vector_write.assert_not_called()
+        self.assertEqual("lexical_only", receipt["retrieval_mode"])
+        self.assertEqual("timeout", receipt["embedding_status"])
+        self.assertEqual([run_id], rag.call_args.kwargs["scope"]["document_source_run_ids"])
+        self.assertEqual(chat_api.format_finish(finish_reason="stop"), events[-1])
+
     def test_multi_document_revoked_legacy_acl_stops_before_all_index_side_effects(
         self,
     ) -> None:
@@ -2366,10 +2434,14 @@ class DocumentGroundedChatServiceTests(unittest.TestCase):
         self.assertFalse(hasattr(chat_api, "api_document_feedback"))
         feedback_source = inspect.getsource(chat_api.api_set_document_feedback)
         source_detail_source = inspect.getsource(chat_api.api_get_document_answer_source)
+        visual_source = inspect.getsource(chat_api.api_document_citation_original)
+        validator = inspect.getsource(chat_api._validated_document_answer_source)
         self.assertIn("_require_session_access", feedback_source)
         self.assertIn("current_user.role", feedback_source)
-        self.assertIn("_require_session_access", source_detail_source)
-        self.assertIn("current_user.role", source_detail_source)
+        self.assertIn("_validated_document_answer_source", source_detail_source)
+        self.assertIn("_validated_document_answer_source", visual_source)
+        self.assertIn("_require_session_access", validator)
+        self.assertIn("current_user.role", validator)
 
     def test_validation_session_is_admin_only_while_document_set_session_is_member(self) -> None:
         validation_source = inspect.getsource(document_distillation_api.api_create_current_document_chat)

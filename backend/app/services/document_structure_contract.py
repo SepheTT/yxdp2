@@ -20,6 +20,13 @@ FIGURE_TEXT_KIND = "figure_node_text"
 FIGURE_CAPTION_POLICY = "figure_caption_context/v1"
 
 
+def page_order_at(unit: dict, page_no: int | None) -> int | None:
+    """Read a structure's physical page slot, falling back to its shared anchor."""
+    positions = unit.get("page_order_index_by_page") or {}
+    slot = positions.get(page_no, positions.get(str(page_no)))
+    return slot if slot is not None else unit.get("page_order_index")
+
+
 def figure_text_binding(ir: dict, figure: dict, node: dict) -> dict | None:
     """Bind recognized text to its exact image region, never accept graph edges.
 

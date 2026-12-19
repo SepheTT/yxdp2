@@ -162,7 +162,8 @@ def _project_run_fields(ws, adapter):
 def update_workspace(conn, *, root_id, user_id, is_admin=False, expected_workspace_revision, form=None,
                      shape=None, materials=None, marks=None, choices=None, feedback_run_id=None,
                      reference_delta=None, review_run_id=None, cancel_reserved_key=None, pending_input_file_ids=None,
-                     report_blueprint=None, review_choice=None, recheck_choice=None, run_fields=None, run_values=None):
+                     report_blueprint=None, review_choice=None, recheck_choice=None, run_fields=None, run_values=None,
+                     settled_run_questions=None):
     require_workspace_writes()
     row, ws, adapter = _owned(conn, root_id, user_id, lock=True)
     _expect(ws, expected_workspace_revision)
@@ -171,10 +172,14 @@ def update_workspace(conn, *, root_id, user_id, is_admin=False, expected_workspa
         reports.save_outline(ws, report_blueprint)
     if any(value is not None for value in (shape, materials, marks, choices, reference_delta, review_run_id,
                                            cancel_reserved_key, feedback_run_id, review_choice, recheck_choice,
-                                           run_fields, run_values)):
+                                           run_fields, run_values, settled_run_questions)):
         require_adapter(adapter)
     if run_fields is not None or run_values is not None:
         _save_run_fields(ws, adapter, run_fields, run_values)
+    if settled_run_questions is not None:
+        if not getattr(adapter, 'RUN_FIELDS', False):
+            raise forms.AuthoringFormError('workspace_run_fields_unsupported', 422)
+        adapter.settle_run_questions(ws, set(settled_run_questions))
     if cancel_reserved_key is not None:
         attempt = ws['attempts'].get(cancel_reserved_key)
         if not attempt or cancel_reserved_key != ws['active_attempt_key'] or fetch_one(conn,
@@ -344,8 +349,13 @@ def _review_blocked_reason(adapter, ws, previews, published):
     return REVIEW_UNPROVEN if preview is not None and adapter.assess_run(preview) else REVIEW_BLOCKED
 
 
-def _assess_progress(adapter, preview):
-    return getattr(adapter, 'assess_progress', adapter.assess_run)(preview)
+def _assess_progress(conn, adapter, ws, attempt, preview):
+    if progress := getattr(adapter, 'assess_progress', None):
+        # A revision of an existing current version; without a current, partial
+        # results stay revision bases (_partial_revision_bases) instead.
+        revising = bool(ws['current']) and attempt.get('purpose') == 'revision'
+        return progress(conn, preview, revising)
+    return adapter.assess_run(preview)
 
 
 def _advance(conn, root_id, key, preview, *, user_id, is_admin, reviewable=False):
@@ -355,7 +365,7 @@ def _advance(conn, root_id, key, preview, *, user_id, is_admin, reviewable=False
         return ws
     base = attempt.get('base')
     pair = dict(version_id=attempt['version_id'], run_id=attempt['run_id'])
-    if (attempt.get('cancelled') or ws['current'] == pair or not _assess_progress(adapter, preview)
+    if (attempt.get('cancelled') or ws['current'] == pair or not _assess_progress(conn, adapter, ws, attempt, preview)
             or ws['current'] != attempt.get('current_at_reservation', base)
             or attempt['changes_digest'] != digest(ws.get('feedback', {}).get((base or {}).get('run_id'), {}))):
         return ws
@@ -435,7 +445,7 @@ def _project_workspace(conn, row, *, user_id, is_admin, advance=True, review_onl
             preview = None
         if preview is not None and preview['status'] not in ACTIVE and (
                 not current or current['run_id'] != attempt['run_id']):
-            if _assess_progress(adapter, preview):
+            if _assess_progress(conn, adapter, ws, attempt, preview):
                 qualified = attempt.get('execution_scope') != 'partial' and adapter.assess_review(
                     conn, attempt['skill_id'], attempt['version_id'], attempt['run_id'])
                 ws = _advance(conn, ws['root_id'], key, preview, user_id=user_id, is_admin=is_admin, reviewable=qualified)
@@ -1213,6 +1223,9 @@ def _revision_places(conn, adapter, attempt, version, source_form):
     edits = attempt.get('self_edits') or []
     targets = {edit['target'] for _, edit in edits}
     instructions = adapter.self_edit_instructions(conn, version, targets) if targets else {}
+    # A target outside every declared unit is read back against this revision's own shape.
+    if targets and (overview := getattr(adapter, 'self_edit_overview', None)):
+        instructions.update(overview(version, attempt['shape']))
     return edit_readback(_revision_text(adapter, source_form, attempt['shape']), instructions, edits)
 
 

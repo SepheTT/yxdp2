@@ -1,10 +1,11 @@
 """Persisted, incomplete form inputs; host generation fields are never writable."""
 from __future__ import annotations
 
+import copy
 from typing import Annotated, Literal, Union
 from uuid import UUID
 
-from pydantic import BaseModel, Field, TypeAdapter, model_serializer, model_validator
+from pydantic import BaseModel, Field, TypeAdapter, ValidationError, field_validator, model_serializer, model_validator
 from pydantic_core import PydanticCustomError
 from app.schemas.workflow_cards import WorkflowCards, Key
 from app.schemas.decision import Decision
@@ -14,8 +15,9 @@ from app.schemas.authoring_light import CoreSuggestion
 from app.schemas.authoring_questions import QuestionnaireMarker, QuestionnaireState, QuestionnaireEdit
 from app.schemas.general_authoring import AuthoringTableColumns
 from app.schemas.authoring_writing import (
-    CreationIntent, INVALID_WRITING_SOURCE_PRIORITIES, TaskIntentSuggestion, WritingRequirements,
-    WritingSectionSuggestion, WritingSourcePriorities, normalize_writing_section_source_priorities,
+    CreationIntent, INVALID_WRITING_DATE_SLICES, INVALID_WRITING_SOURCE_PRIORITIES, TaskIntentSuggestion,
+    WritingDateSlices, WritingRequirements, WritingSectionSuggestion, WritingSourcePriorities,
+    normalize_writing_section_date_slices, normalize_writing_section_source_priorities,
     projected_writing_output,
 )
 
@@ -165,15 +167,33 @@ class RunField(BaseModel):
     example: str = Field(default='', strict=True, max_length=60, pattern=r'^[^\r\n\x00]*$')
     required: bool = Field(default=True, strict=True)
     yes_no: bool = Field(default=False, strict=True)
+    # A pasted name list the host looks up item by item; ``list_section`` is the
+    # title of the report section that evaluates each hit (author's choice).
+    name_list: bool = Field(default=False, strict=True)
+    list_section: str = Field(default='', strict=True, max_length=40, pattern=r'^[^\r\n\x00]*$')
 
     @model_validator(mode='after')
     def validate_text(self):
         self.label, self.example = self.label.strip(), self.example.strip()
+        self.list_section = self.list_section.strip()
         if not self.label:
             raise ValueError('run_field_label_required')
         if self.yes_no:
             self.example = ''
+        if self.name_list and (self.yes_no or not self.list_section):
+            raise ValueError('run_field_name_list_invalid')
+        if not self.name_list and self.list_section:
+            raise ValueError('run_field_name_list_invalid')
         return self
+
+    @model_serializer(mode='wrap')
+    def serialize(self, handler):
+        # Questions saved before name lists existed keep their exact shape and comparisons.
+        value = handler(self)
+        if not value.get('name_list'):
+            value.pop('name_list', None)
+            value.pop('list_section', None)
+        return value
 
 
 def validate_run_fields(fields: list[RunField]) -> list[RunField]:
@@ -181,6 +201,8 @@ def validate_run_fields(fields: list[RunField]) -> list[RunField]:
     keys = [field.key for field in fields if field.key is not None]
     if len(set(labels)) != len(labels) or len(set(keys)) != len(keys):
         raise ValueError('run_field_duplicate')
+    if sum(field.name_list for field in fields) > 1:
+        raise ValueError('run_field_name_list_duplicate')
     return fields
 
 
@@ -208,6 +230,7 @@ class AuthoringFormInput(CommonFormInput):
     creation_intent: CreationIntent | None = None
     writing_section_requirements: WritingRequirements | None = None
     writing_section_source_priorities: WritingSourcePriorities | None = None
+    writing_section_date_slices: WritingDateSlices | None = None
     # Questions asked at run time; absent (not empty) when none, so saved JSON and hashes stay unchanged.
     run_fields: list[RunField] = Field(default_factory=list, max_length=RUN_FIELD_LIMIT)
 
@@ -232,6 +255,13 @@ class AuthoringFormInput(CommonFormInput):
                     self.writing_section_source_priorities, keys) or None
             except ValueError as exc:
                 raise PydanticCustomError(INVALID_WRITING_SOURCE_PRIORITIES, INVALID_WRITING_SOURCE_PRIORITIES) from exc
+        if self.writing_section_date_slices is not None:
+            keys = [section.key for section in self.author_shape.sections] if self.author_shape is not None and writing else []
+            try:
+                self.writing_section_date_slices = normalize_writing_section_date_slices(
+                    self.writing_section_date_slices, keys) or None
+            except ValueError as exc:
+                raise PydanticCustomError(INVALID_WRITING_DATE_SLICES, INVALID_WRITING_DATE_SLICES) from exc
         if writing:
             # A describe suggestion can place prose requirements in any of the
             # seven columns. Writing has one editable home for extra wording;
@@ -292,7 +322,8 @@ class AuthoringFormInput(CommonFormInput):
         if not self.table_columns:
             data.pop('table_columns', None)
         for key in ('author_shape', 'author_shape_confirmation', 'batch_report', 'authoring_questions', 'creation_intent',
-                    'writing_section_requirements', 'writing_section_source_priorities'):
+                    'writing_section_requirements', 'writing_section_source_priorities',
+                    'writing_section_date_slices'):
             if getattr(self, key) is None:
                 data.pop(key, None)
         if self.authoring_entry is None:
@@ -797,9 +828,68 @@ class WorkspaceStepChain(BaseModel):
     unassigned_quotes: list[Annotated[str, Field(min_length=1, max_length=4000)]] = Field(default_factory=list, max_length=8)
 
 
+class RunQuestionSuggestion(BaseModel):
+    """Something the author's text says the user supplies at each run; a suggestion until the author adopts it."""
+    label: str = Field(min_length=1, max_length=30, pattern=r'^[^\r\n\x00]*$')
+    source_quote: str = Field(min_length=1, max_length=4000)
+    name_list: bool = False
+    list_section: str = Field(default='', max_length=40, pattern=r'^[^\r\n\x00]*$')
+
+
+def _without_extra_keys(row, errors):
+    """Copy of ``row`` minus exactly the keys pydantic reported as extra_forbidden."""
+    row = copy.deepcopy(row)
+    for error in errors:
+        node, loc = row, error['loc']
+        for part in loc[:-1]:
+            if isinstance(node, dict) and part in node:
+                node = node[part]
+            elif isinstance(node, list) and isinstance(part, int) and 0 <= part < len(node):
+                node = node[part]
+            elif not (isinstance(node, dict) and node.get('key') == part):  # a union tag such as answer.C3
+                node = None
+                break
+        if isinstance(node, dict):
+            node.pop(loc[-1], None)
+    return row
+
+
 class WorkspaceDescribeOutput(FormDescribeOutput):
     """The same understanding call can also suggest source-bound rule fields."""
     check_suggestions: list[CoreSuggestion] = Field(default_factory=list, max_length=10)
     preparations: list[FormPreparationSuggestion] = Field(default_factory=list, max_length=10)
     material_organization: WorkspaceMaterialOrganization | None = None
     step_chain: WorkspaceStepChain | None = None
+    run_questions: list[RunQuestionSuggestion] = Field(default_factory=list, max_length=RUN_FIELD_LIMIT)
+
+    @field_validator('run_questions', mode='before')
+    @classmethod
+    def keep_valid_run_questions(cls, value):
+        # An optional suggestion must never fail (and retry) the whole understanding call.
+        kept = []
+        for item in value if isinstance(value, list) else []:
+            try:
+                kept.append(RunQuestionSuggestion.model_validate(item))
+            except ValidationError:
+                continue
+        return kept[:RUN_FIELD_LIMIT]
+
+    @field_validator('check_suggestions', mode='before')
+    @classmethod
+    def keep_valid_check_suggestions(cls, value):
+        # Optional candidates: a row whose only fault is an invented field is kept without that field;
+        # any other fault drops the row. Never repairs a value, never fails the whole call.
+        kept = []
+        for row in value if isinstance(value, list) else []:
+            try:
+                kept.append(CoreSuggestion.model_validate(row))
+                continue
+            except ValidationError as exc:
+                errors = exc.errors()
+            if not all(error['type'] == 'extra_forbidden' for error in errors):
+                continue
+            try:
+                kept.append(CoreSuggestion.model_validate(_without_extra_keys(row, errors)))
+            except ValidationError:
+                continue
+        return kept[:10]

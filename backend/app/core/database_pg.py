@@ -1887,7 +1887,7 @@ document_structure_repairs = Table(
     Column("created_by", String, nullable=False),
     Column("created_at", String, nullable=False),
     CheckConstraint(
-        "repair_kind IN ('table','figure_graph','text_supplement')",
+        "repair_kind IN ('table','figure_graph','text_supplement','page_text')",
         name="ck_document_structure_repairs_kind",
     ),
     UniqueConstraint(
@@ -7183,7 +7183,7 @@ def init_pg_tables() -> None:
           source_item_id TEXT NOT NULL,
           source_blocks_json TEXT NOT NULL,
           candidate_hash TEXT NOT NULL,
-          repair_kind TEXT NOT NULL CHECK (repair_kind IN ('table','figure_graph','text_supplement')),
+          repair_kind TEXT NOT NULL CHECK (repair_kind IN ('table','figure_graph','text_supplement','page_text')),
           repair_payload_json TEXT NOT NULL,
           source_span_receipts_json TEXT NOT NULL,
           repair_hash TEXT NOT NULL,
@@ -7204,7 +7204,7 @@ def init_pg_tables() -> None:
                SELECT 1 FROM pg_constraint
                 WHERE conname='ck_document_structure_repairs_kind'
                   AND conrelid='document_structure_repairs'::regclass
-                  AND pg_get_constraintdef(oid) NOT LIKE '%text_supplement%'
+                  AND pg_get_constraintdef(oid) NOT LIKE '%page_text%'
              ) THEN
                ALTER TABLE document_structure_repairs DROP CONSTRAINT ck_document_structure_repairs_kind;
              END IF;
@@ -7214,7 +7214,7 @@ def init_pg_tables() -> None:
                   AND conrelid='document_structure_repairs'::regclass
              ) THEN
                ALTER TABLE document_structure_repairs ADD CONSTRAINT ck_document_structure_repairs_kind
-                 CHECK (repair_kind IN ('table','figure_graph','text_supplement')) NOT VALID;
+                 CHECK (repair_kind IN ('table','figure_graph','text_supplement','page_text')) NOT VALID;
              END IF;
            END $$""",
         """DO $$ BEGIN

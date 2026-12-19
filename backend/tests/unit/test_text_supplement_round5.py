@@ -97,8 +97,15 @@ class RealProjectionTests(unittest.TestCase):
                 normal, fixed = groups.values()
                 self.assertTrue(normal); self.assertTrue(fixed)
                 # Structural spans are optional for either source; compare like-shaped ordinary units.
+                def delivery_shape(ref):
+                    fields = {k: v for k, v in ref.items() if k != 'source_item_id'}
+                    fields['source_boundary_receipt'] = {
+                        k: v for k, v in ref['source_boundary_receipt'].items() if k != 'source_item_id'
+                    }
+                    return shape(fields)
+
                 for ref,status,model in fixed:
-                    self.assertIn(shape(ref), [shape(x[0]) for x in normal])
+                    self.assertIn(delivery_shape(ref), [delivery_shape(x[0]) for x in normal])
                     for field in ('unit_kind','block_kind','role_hint','source_fragment_coverage_status'):
                         self.assertIn(ref[field], [x[0][field] for x in normal],field)
                     for field in ('status','reason','contract_version','bbox_space','source_fragment_coverage_status','verifier_engine','quality_issues'):
@@ -186,7 +193,7 @@ class RealRoundTripPgTests(unittest.TestCase):
             # Actual vector payload serializer is JSON (not float32 vectors).
             for point in json.loads(json.dumps(payload))['points']: vector_rows.append(point['payload'])
             return 200,{}
-        with patch.object(vector_qdrant,'_get_embed_dim',return_value=8),patch.object(vector_qdrant,'embed_texts_with_diagnostics',side_effect=lambda texts: ([[1.]*8 for _ in texts],'remote_ok',{})),patch.object(vector_qdrant,'_qdrant_request',side_effect=http):
+        with patch.object(vector_qdrant,'_get_embed_dim',return_value=8),patch.object(vector_qdrant,'embed_texts_with_diagnostics',side_effect=lambda texts, **kwargs: ([[1.]*8 for _ in texts],'remote_ok',{})),patch.object(vector_qdrant,'_qdrant_request',side_effect=http):
             self.assertEqual(vector_qdrant._upsert_qdrant_points('http://fixture','fixture',payloads,raise_on_error=True),len(payloads))
         with patch('app.retrieval.vector_qdrant.scroll_qdrant_chunk_identities_by_run',return_value=vector_rows),patch('app.core.config.get_settings',return_value=SimpleNamespace(vector_backend='qdrant',qdrant_url='http://fixture')),patch.object(pg_fts,'_table_name',return_value='pg_temp.retrieval_chunks'):
             parity=ingest._verify_three_way_v3(self.conn,doc_id=doc,parse_run_id=run,projection=p,write_token='token')

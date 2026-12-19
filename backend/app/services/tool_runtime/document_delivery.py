@@ -7,7 +7,6 @@ from copy import deepcopy
 import hashlib
 import json
 
-from app.services.material_blocks.run_budget import estimate_tokens
 from app.services.material_blocks.supplements import READ_TOOL, SupplementDelivery
 
 
@@ -249,7 +248,7 @@ class DocumentDelivery:
                     windows=observed, navigation_entry_ids=sorted(self.navigation_sent)))
 
     def compact_history(self, messages, tools, kwargs, force=False):
-        before = estimate_tokens(self.loop_budget.payload(messages, tools, kwargs))
+        before = self.loop_budget.estimate_tokens(self.loop_budget.payload(messages, tools, kwargs))
         if not force and before < self.loop_budget.max_input * .65:
             return
         def compact(value):
@@ -292,5 +291,5 @@ class DocumentDelivery:
         if count:
             self.steps.append(dict(step='document_context_compaction', messages=count,
                 input_tokens_before=before,
-                input_tokens_after=estimate_tokens(self.loop_budget.payload(messages,tools,kwargs)),
+                input_tokens_after=self.loop_budget.estimate_tokens(self.loop_budget.payload(messages,tools,kwargs)),
                 evidence_policy='actually_sent_only; host_full_windows_retained'))

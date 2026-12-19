@@ -188,3 +188,12 @@ test('the published wrapper determines the one shared focus field', async () => 
   }
   assert.equal(validateSkillMaterials(c, { ...d, batchReadiness: { ready: true } }).ready, false);
 });
+
+test('名单字段整段保留，超过上限时阻止开始并说明字数', () => {
+  const c = config([{ key: 'ask_00aa11bb', label: '本月重点药品名单', type: 'textarea', required: true, maxLength: 5000, name_list: true, asked_at_run: true }]);
+  const pasted = Array.from({ length: 300 }, (_, i) => `药品${i}`).join('\n');
+  assert.equal(validateSkillMaterials(c, draft(c, { values: { ask_00aa11bb: pasted } })).ready, true);
+  const over = validateSkillMaterials(c, draft(c, { values: { ask_00aa11bb: 'x'.repeat(5001) } }));
+  assert.equal(over.ready, false);
+  assert.match(materialStatus(over), /本月重点药品名单超过 5000 字（现在 5001 字），请删减/);
+});

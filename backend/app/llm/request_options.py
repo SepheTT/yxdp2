@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import re
 from typing import Any
 import httpx
 
@@ -44,6 +45,63 @@ def patient_record_schema_enabled(settings: Any, model_name: str) -> bool:
 
 def response_format_rejected(error: httpx.HTTPStatusError) -> bool:
     return 400 <= error.response.status_code < 500 and 'response_format' in error.response.text.lower()
+
+
+# A period ends the name only before whitespace, a closing quote, or end of text.
+_FORMAT_PARAM = (
+    r"""['"`]?response_format(?:\.type)?"""
+    r"""(?=$|[\s'"`,:;!?，：；！？。]|\.(?=$|[\s'"`]))['"`]?"""
+)
+_FORMAT_REJECTION = re.compile(
+    rf"^(?:(?:unknown|unrecognized|unsupported|unexpected|not allowed)\s+"
+    rf"(?:(?:request\s+)?(?:parameter|field|argument)\s*:?\s*)?{_FORMAT_PARAM}"
+    rf"|(?:invalid|unsupported) value for\s+{_FORMAT_PARAM}"
+    rf"|(?:(?:invalid|unsupported) (?:parameter|field|argument)\s*:\s*|the\s+)?{_FORMAT_PARAM}"
+    r"(?:\s+(?:parameter|field|argument))?"
+    r"(?:\s+(?:of type|type|value)\s+['\"`]?json_object['\"`]?)?"
+    r"\s+(?:is\s+)?(?:not supported|unsupported|not allowed|not permitted|is unknown)\b)",
+    re.IGNORECASE,
+)
+_FORMAT_VALUE_REJECTION = re.compile(
+    r"^(?:invalid|unsupported|unexpected|unknown) (?:type|value)\b"
+    r"|^(?:input should be|extra inputs are not permitted)\b", re.IGNORECASE,
+)
+_FORMAT_ERROR_CODES = (
+    "unknown_parameter", "unsupported_parameter", "unsupported_value", "invalid_value",
+    "extra_forbidden", "literal_error", "enum",
+)
+_FORMAT_PARAMS = ("response_format", "response_format.type")
+
+
+def json_object_format_rejected(error: httpx.HTTPStatusError) -> bool:
+    """Identify an explicit parameter rejection without treating other 4xx as a fallback."""
+    response = error.response
+    if response.status_code not in (400, 422):
+        return False
+    try:
+        body = response.json()
+    except ValueError:
+        return bool(_FORMAT_REJECTION.match(response.text.strip()))
+    if not isinstance(body, dict):
+        return False
+    detail = body.get("detail")
+    if isinstance(detail, list) and detail:
+        # Drop the mode only when every validation error points at that field.
+        return all(isinstance(item, dict)
+                   and item.get("loc") in (["body", "response_format"], ["body", "response_format", "type"])
+                   and item.get("type") in _FORMAT_ERROR_CODES for item in detail)
+    report = body.get("error", body)
+    if isinstance(report, str):
+        return bool(_FORMAT_REJECTION.match(report.strip()))
+    if not isinstance(report, dict):
+        return False
+    param = report.get("param")
+    if param is not None and param not in _FORMAT_PARAMS:
+        return False
+    message = report.get("message", detail)
+    message = message.strip() if isinstance(message, str) else ""
+    return bool(_FORMAT_REJECTION.match(message) or (param in _FORMAT_PARAMS and (
+        report.get("code") in _FORMAT_ERROR_CODES or _FORMAT_VALUE_REJECTION.match(message))))
 
 
 def is_qwen_thinking_model(model_name: str | None) -> bool:
@@ -102,6 +160,25 @@ def apply_llm_request_options(
 
     if legacy_enable_thinking:
         payload["enable_thinking"] = True
+    return payload
+
+
+def tool_chat_payload(messages, tools, *, model_name, thinking_mode, settings,
+                      temperature=None, max_tokens=None, response_format=None):
+    from app.llm.chat_messages import normalize_chat_messages
+
+    payload = dict(model=model_name, messages=normalize_chat_messages(messages),
+        temperature=settings.llm_temperature if temperature is None else temperature,
+        top_p=settings.llm_top_p,
+        max_tokens=settings.llm_max_tokens if max_tokens is None else max_tokens)
+    if tools:
+        payload.update(tools=tools, tool_choice="auto", stream=True,
+                       stream_options={"include_usage": True})
+    elif response_format:
+        payload["response_format"] = response_format
+    apply_llm_request_options(payload, model_name=model_name, qwen36_thinking_mode=thinking_mode,
+        reasoning_split=settings.llm_reasoning_split,
+        legacy_enable_thinking=getattr(settings, "llm_enable_thinking", False))
     return payload
 
 

@@ -34,7 +34,7 @@ _ORIGIN_RUN_ID = "run-child"
 _DOC_ID = "doc-1"
 _FILE_ID = "file-1"
 _SOURCE_REF = "src1-abc123"
-_SHA = "a" * 64
+_SHA = hashlib.sha256(b"%PDF-1.7 fixture").hexdigest()
 _PARSE_RUN_ID = "parse-1"
 _PROJECTION_ID = "projection-1"
 _EVIDENCE_HASH = "e" * 64
@@ -91,6 +91,7 @@ class _FakeDb:
         self.docs: dict[str, dict] = {}
         self.chunks: list[dict] = []
         self.files: dict[str, dict] = {}
+        self.parses: dict[str, dict] = {}
         self.projections: dict[str, dict] = {}
 
     def fetch_one(self, _conn, sql: str, params=()):  # noqa: ANN001 - test double
@@ -101,6 +102,8 @@ class _FakeDb:
             return self.docs.get(params[0])
         if "FROM kb_chunks" in sql:
             return self._match_chunk(sql, params)
+        if "FROM document_parse_runs" in sql:
+            return self.parses.get(params[0]) if params[1] == _DOC_ID else None
         if "FROM files" in sql:
             return self.files.get(params[0])
         if "FROM document_retrieval_projections" in sql:
@@ -225,6 +228,7 @@ class GeneralRunKnowledgeSourceResolverTest(unittest.TestCase):
                 "evidence_text_hash": _EVIDENCE_HASH,
             }
         )
+        self.db.parses[_PARSE_RUN_ID] = {"source_file_id": _FILE_ID, "source_file_sha256": _SHA, "document_ir_hash": "ir"}
         self.db.files[_FILE_ID] = {
             "file_id": _FILE_ID,
             "original_name": "PPI 指导原则.pdf",
@@ -641,14 +645,9 @@ class GeneralRunKnowledgeSourceResolverTest(unittest.TestCase):
         self.file_path.unlink()
         self._assert_error(svc.ERR_SOURCE_UNAVAILABLE)
 
-    def test_etag_falls_back_to_a_path_free_token_when_the_digest_is_absent(self):
+    def test_canonical_original_requires_a_file_digest(self):
         self.db.files[_FILE_ID]["file_sha256"] = ""
-        expected_token = hashlib.sha256(
-            f"{_FILE_ID}:{self.file_path.stat().st_size}".encode("utf-8")
-        ).hexdigest()[:12]
-        resolved = self._resolve()
-        self.assertEqual(resolved.etag, f'"kb-{_SOURCE_REF}-{expected_token}"')
-        self.assertNotIn(self.file_path.name, resolved.etag)
+        self._assert_error(svc.ERR_SOURCE_UNAVAILABLE)
 
     def test_display_name_falls_back_to_the_document_title_not_the_storage_key(self):
         self.db.files[_FILE_ID]["original_name"] = ""
@@ -963,6 +962,7 @@ class SkillRunsKnowledgeSourceMirrorTest(unittest.TestCase):
             {
                 "/skill-runs/{run_id}/knowledge-sources/{source_ref}/meta",
                 "/skill-runs/{run_id}/knowledge-sources/{source_ref}/download",
+                "/skill-runs/{run_id}/knowledge-sources/{source_ref}/citation-location",
             },
         )
         for path, route in routes.items():
@@ -973,7 +973,7 @@ class SkillRunsKnowledgeSourceMirrorTest(unittest.TestCase):
                     "_require_general_engine", [dep.call.__name__ for dep in deps]
                 )
                 self.assertEqual([_min_role(dep.call) for dep in deps if _min_role(dep.call)],
-                                 ["viewer"])
+                                 [] if path.endswith("/citation-location") else ["viewer"])
 
 
 if __name__ == "__main__":

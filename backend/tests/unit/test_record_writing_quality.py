@@ -144,7 +144,7 @@ class RunInputTests(unittest.TestCase):
                                                 created_at='2026-12-09T10:30:00+08:00'))
         self.assertEqual([key for key, _ in texts], ['answers', 'run_time'])
         self.assertEqual(texts[0][1], '补充情况：家属补充一项')
-        self.assertTrue(texts[1][1].startswith('本次运行时间：2026-12-09'))
+        self.assertTrue(texts[1][1].startswith('报告生成时间（程序运行时刻，不是就诊或住院时间）：2026-12-09'))
         self.assertEqual([key for key, _ in writing.run_input_texts(version(), {})], ['run_time'])
 
         e = engine([original('原文。')])
@@ -164,12 +164,70 @@ class RunInputTests(unittest.TestCase):
             source_ref='run_input:answers', source_kind=writing.RUN_INPUT_KIND, document_name='使用者填写',
             excerpt='补充情况：家属补充一项')))
         drafts, diagnostics = e.draft_claims(dict(sections=dict(context=['家属补充一项。[' + answer + ']'])),
-                                             {answer, *e.batches[0]['mapping']})
+                                             {answer, *e.batches[0]['mapping']}, keys=['context'])
         self.assertEqual(drafts['context'][0]['refs'], [answer])
         self.assertEqual(diagnostics, [])
         e.run_input_rows[answer]['text'] = '被改动的填写'
         with self.assertRaisesRegex(ValueError, 'writing_source_invalid'):
             e.source(answer)
+
+
+class RunTimeCitationTests(unittest.TestCase):
+    """The run-time row backs only a sentence that writes its own date/time."""
+
+    def host(self):
+        from backend.tests.unit.test_record_writing_deterministic import host
+        e = host()
+        e.run_input_items = [('answers', '补充情况：家属补充一项'),
+                             ('run_time', writing.RUN_TIME_TEXT_PREFIX + '2026-12-09 10:30')]
+        e.add_run_inputs(e.batches[0])
+        by_ref = {claim['source_ref']: alias for alias, claim in e.source_claims.items()}
+        return e, by_ref['receipt'], by_ref['run_input:run_time'], by_ref['run_input:answers']
+
+    def audited(self, lines):
+        from backend.tests.unit.test_record_writing_deterministic import generated
+        e, rec, rt, ans = self.host()
+        texts = [line.format(rec=rec, rt=rt, ans=ans) for line in lines]
+        generated(e, '\n'.join('## ' + s.title + '\n' + t for s, t in zip(e.shape.sections, texts)))
+        with record_resolver(e):
+            e.audit_prose()
+        rows = {s['section_key']: s for s in e.segments if s['kind'] == 'claim'}
+        return e, rows, (rec, rt, ans)
+
+    def test_undated_run_time_citation_is_dropped_dated_and_mixed_ones_keep_their_sources(self):
+        e, rows, (rec, rt, ans) = self.audited([
+            '请整粒吞服。[{rt}]', '报告生成时间：2026-12-09 10:30[{rt}]', '甲项已执行。[{rec}][{rt}]'])
+        undated, dated, mixed = rows['context'], rows['ticketing'], rows['handoff']
+        self.assertEqual(undated['status'], 'unreviewed')
+        self.assertEqual([d['code'] for d in undated['diagnostics']], ['citation_missing'])
+        self.assertEqual(undated['deterministic_audit']['valid_source_refs'], [])
+        self.assertEqual(dated['status'], 'source_checked')
+        self.assertEqual(dated['deterministic_audit']['valid_source_refs'], [rt])
+        self.assertEqual(mixed['status'], 'source_checked')
+        self.assertEqual(mixed['deterministic_audit']['valid_source_refs'], [rec])
+        # The saved non-compact readback recomputes the same decision from the frozen marker.
+        state = e.source_audit_state()
+        self.assertEqual(state['run_time_citation_rule'], writing.RUN_TIME_CITATION_RULE)
+        for segment in (undated, dated, mixed):
+            self.assertTrue(writing.saved_writing_source_audit(
+                state, segment, manifest_hash=state['audit_manifest_hash'])['completed'])
+
+    def test_answers_row_is_untouched_and_runs_without_the_marker_keep_their_old_decision(self):
+        e, rows, (rec, rt, ans) = self.audited(['家属补充一项。[{ans}]', '请整粒吞服。[{rt}]', '甲项已执行。[{rec}]'])
+        self.assertEqual(rows['context']['status'], 'source_checked')
+        self.assertEqual(rows['context']['deterministic_audit']['valid_source_refs'], [ans])
+        legacy = dict(e.source_audit_state())
+        legacy.pop('run_time_citation_rule')
+        old = writing.writing_source_audit_decision(legacy, rows['ticketing'], manifest_hash=legacy['audit_manifest_hash'])
+        self.assertEqual((old['result'], old['valid_source_refs']), ('source_available', [rt]))
+        self.assertEqual(writing.run_time_refs_without_date(
+            old['literal_audit'], [rt, ans], e.source_claims), [rt])
+
+    def test_both_prompts_say_the_run_time_row_is_not_the_visit_time(self):
+        for prompt in (writing.GENERATION, writing.DRAFT_GENERATION):
+            self.assertIn('不是就诊时间', prompt)
+            self.assertIn('只有写报告日期时才引用它', prompt)
+            self.assertNotIn('需要当前日期时', prompt)
 
 
 class NavigationTests(unittest.TestCase):
@@ -348,6 +406,29 @@ class ReaderNoticeTests(unittest.TestCase):
         admin = with_run_warnings(view, [], admin=True, empty_knowledge_scope=True)
         self.assertIn(writing.SEMANTIC_REVIEW_NOTICE, admin['attention_technical'])
         self.assertFalse(any(writing.SEMANTIC_REVIEW_NOTICE in item['text'] for item in admin['attention']))
+
+
+
+class EmptySectionReaskTests(unittest.TestCase):
+    def test_an_empty_section_reask_asks_for_a_titled_one_sentence_statement(self):
+        e = engine([original('合成原文。')])
+        e.generation_mode, e.section_requirements = 'sections', e.requirements()
+        e.semantic_review = e.optional_missing_check = False
+        wire = ['## 活动背景\n', '## 活动背景\n可核对的原文。[S1]',
+            '## 票务安排\n可核对的原文。[S1]', '## 场地交接\n可核对的原文。[S1]']
+        requests = []
+
+        def model(messages, tools, **kwargs):
+            requests.append(deepcopy(messages))
+            e.budget.input_sent(messages)
+            return dict(content=wire[len(requests) - 1], finish_reason='stop')
+
+        e.call_model = model
+        e.generate()
+        self.assertEqual(len(requests), 4)
+        self.assertNotIn('确无符合要求的内容时，也要写出标题', requests[0][0]['content'])
+        self.assertIn('确无符合要求的内容时，也要写出标题', requests[1][0]['content'])
+        self.assertEqual([p['status'] for p in e.generation_parts], ['generated'] * 3)
 
 
 if __name__ == '__main__':

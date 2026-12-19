@@ -25,7 +25,8 @@ import { needsInputSampleConfirmation, workspaceUi } from "./workspace-ui-regist
 import { HistoricalBatchReport, ReportBlueprintEditor, TrialReport, type ReportEditorOptions } from "./report-blueprint-ui";
 import type { MaterialChoice } from "./workspace-ui";
 import { WRITING_WORKSPACE_KEY } from "./writing-workspace-ui";
-import { RunFieldAnswers, RunFieldsEditor, missingRunFields, namedRows, runFieldPayload, runFieldRows, sameRunFields } from "./RunFieldsPanel";
+import { RunFieldAnswers, RunFieldsEditor, missingRunFields, namedRows, runFieldPayload, runFieldRows, sameRunFields,
+  oversizedRunFields, runQuestionSuggestions, unfinishedNameLists } from "./RunFieldsPanel";
 
 const RUNNING = new Set(["running", "pending", "queued"]);
 const MATERIAL_UNCHANGED = "试用资料没有变化。请选择另一批，或用同一批再跑一次。";
@@ -67,6 +68,8 @@ export function NewAuthoringWorkspace({ initial, notice, onDraftCreated }: {
   const [materials, setMaterials] = useState(initial?.workspace?.materials || {});
   const [runRows, setRunRows] = useState(() => runFieldRows(initial?.workspace));
   const [runValues, setRunValues] = useState<Record<string, string>>(initial?.workspace?.run_values || {});
+  // Suggested questions adopted or declined here; saved with the questions.
+  const [settledQuestions, setSettledQuestions] = useState<string[]>([]);
   const [labels, setLabels] = useState<Partial<Record<"primary" | "secondary", string>>>({});
   const [step, setStep] = useState<"request" | "materials" | "result" | "check">(() => {
     const state = initial?.workspace;
@@ -132,12 +135,18 @@ export function NewAuthoringWorkspace({ initial, notice, onDraftCreated }: {
   const unplacedEdit = readback?.edits.some(edit => !edit.landed);
   const reservedInitial = reservation?.purpose === "initial" && reservation.run_id === shownRun ? reservation : undefined;
   const resultActionsBlocked = Boolean(reservation && !reservedInitial);
+  // A revision trial reuses the base trial's answers so both versions see the same input.
+  const canChangeRunAnswers = asksAtRun && Boolean(currentRun) && !busy && !runInProgress && !resultActionsBlocked
+    && namedRows(runRows).length > 0;
   const revisionBaseVersion = currentRun ? (shownRun === currentRun ? currentVersion : undefined)
     : shownAttempt?.can_revise ? shownAttempt.version_id : undefined;
   const materialBase = currentRun ? undefined : workspace?.attempts.find(
     attempt => attempt.run_id === materialBaseRun && attempt.can_revise);
   const materialVersion = materialBaseRun === currentRun ? currentVersion : materialBase ? materialBase.version_id : undefined;
   const configurationShape = materialBase?.shape || shape;
+  // A name list is evaluated in one of the report's own parts.
+  const sectionTitles = ((configurationShape as { sections?: { title?: string }[] } | undefined)?.sections || [])
+    .map(section => (section.title || "").trim()).filter(Boolean);
   const namingOpen = !workspace?.attempts.length;
   const readyToTrial = Boolean(workspace && ui?.ready(workspace, shape));
   const reviewNeedsUpdate = workspace?.review_target?.status === "needs_update";
@@ -236,6 +245,7 @@ export function NewAuthoringWorkspace({ initial, notice, onDraftCreated }: {
     setShape(ui?.editableShape(draft.workspace));
     setRunRows(runFieldRows(draft.workspace));
     setRunValues(draft.workspace?.run_values || {});
+    setSettledQuestions([]);
     // A new working version carries its saved configuration.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [currentVersion]);
@@ -269,6 +279,7 @@ export function NewAuthoringWorkspace({ initial, notice, onDraftCreated }: {
         workspace_workflow_attachment_roles_required: "请重新选择主 PDF，并确认随附资料的用途。",
         workspace_material_unchanged: recordBatch ? MATERIAL_UNCHANGED : "试用资料没有变化。请选择另一份资料后再开始试跑。",
         workspace_writes_disabled: "新建方式暂时暂停。已保存的试跑结果仍可查看。",
+        workspace_section_quote_changed: "每部分的说明须是工作说明里能逐字找到、且只出现一次的原句，多句之间空一行。请改回原句后再试。",
       };
       const detail = reason instanceof ApiRequestError && reason.raw_detail;
       const message = detail && typeof detail === "object" && "message" in detail ? String(detail.message) : "";
@@ -316,16 +327,23 @@ export function NewAuthoringWorkspace({ initial, notice, onDraftCreated }: {
     if (!ws || ws.run_fields === undefined) return saved;
     let next = saved;
     let values = runValues;
-    if (!sameRunFields(runRows, ws.run_fields)) {
+    const unfinished = unfinishedNameLists(runRows, sectionTitles);
+    if (unfinished.length) throw new Error(`请为名单选一个逐项评价的报告部分：${unfinished.join("、")}`);
+    const fieldsChanged = !sameRunFields(runRows, ws.run_fields);
+    if (fieldsChanged || settledQuestions.length) {
       const named = namedRows(runRows);
       next = await updateAuthoringWorkspace(saved.form_draft_id, {
-        expected_workspace_revision: ws.workspace_revision, run_fields: runFieldPayload(runRows) });
-      // The server keeps the order and issues keys for new rows; carry each answer to its row's key.
-      const issued = next.workspace?.run_fields || [];
-      values = Object.fromEntries(named.flatMap((row, index) => issued[index]?.key && runValues[row.id] !== undefined
-        ? [[issued[index].key!, runValues[row.id]]] : []));
-      setRunRows(runFieldRows(next.workspace));
-      setRunValues(values);
+        expected_workspace_revision: ws.workspace_revision, ...(fieldsChanged && { run_fields: runFieldPayload(runRows) }),
+        ...(settledQuestions.length > 0 && { settled_run_questions: settledQuestions }) });
+      setSettledQuestions([]);
+      if (fieldsChanged) {
+        // The server keeps the order and issues keys for new rows; carry each answer to its row's key.
+        const issued = next.workspace?.run_fields || [];
+        values = Object.fromEntries(named.flatMap((row, index) => issued[index]?.key && runValues[row.id] !== undefined
+          ? [[issued[index].key!, runValues[row.id]]] : []));
+        setRunRows(runFieldRows(next.workspace));
+        setRunValues(values);
+      }
       setDraft(next);
       pending.current = undefined;
     }
@@ -343,6 +361,16 @@ export function NewAuthoringWorkspace({ initial, notice, onDraftCreated }: {
   }
 
   function runFieldsMissing() {
+    const unfinished = asksAtRun ? unfinishedNameLists(runRows, sectionTitles) : [];
+    if (unfinished.length) {
+      setError(`请为名单选一个逐项评价的报告部分：${unfinished.join("、")}`);
+      return true;
+    }
+    const oversized = asksAtRun ? oversizedRunFields(runRows, runValues) : [];
+    if (oversized.length) {
+      setError(`填写内容太长，请删减：${oversized.join("、")}`);
+      return true;
+    }
     const missing = asksAtRun ? missingRunFields(runRows, runValues) : [];
     if (missing.length) setError(`还没填：${missing.join("、")}`);
     return missing.length > 0;
@@ -398,8 +426,13 @@ export function NewAuthoringWorkspace({ initial, notice, onDraftCreated }: {
       let saved = await save(undefined, false, description);
       if (saved.workspace?.writes_enabled === false) throw new ApiRequestError(503, "workspace_writes_disabled");
       if (answer && !separate) { setText(description); setClarification(""); }
-      if (!saved.workspace?.adapter_key) saved = (await requestAction(saved, "identify",
-        answer && separate ? { answer } : {})).draft;
+      if (!saved.workspace?.adapter_key) {
+        saved = (await requestAction(saved, "identify", answer && separate ? { answer } : {})).draft;
+        // A new identification brings new suggestions; unsaved choices on the old ones no longer apply.
+        setRunRows(runFieldRows(saved.workspace));
+        setRunValues(saved.workspace?.run_values || {});
+        setSettledQuestions([]);
+      }
       if (answer && separate) setClarification("");
       const registered = workspaceUi(saved.workspace?.adapter_key);
       if (!registered || !saved.workspace) return;
@@ -460,6 +493,13 @@ export function NewAuthoringWorkspace({ initial, notice, onDraftCreated }: {
       const response = await startAuthoringWorkspaceRun(saved.form_draft_id, payload);
       runAccepted = true;
       const runId = response.headers.get("X-Run-Id") || undefined;
+      // A version named in the link only picks the result shown on first open; once a new trial
+      // is accepted the page follows the draft's own results again.
+      if (selectedVersion) {
+        const url = new URL(window.location.href);
+        url.searchParams.delete("version_id");
+        window.history.replaceState(window.history.state, "", url);
+      }
       if (!followUp || showRepeat) setHistoryRun(runId);
       setDraft(await getAuthoringForm(saved.form_draft_id));
       if (!followUp || showRepeat) setStep("result");
@@ -718,10 +758,17 @@ export function NewAuthoringWorkspace({ initial, notice, onDraftCreated }: {
       onStartRevision={workspace.current ? () => void action(() => launchRevision(draft, workspace.current!)) : undefined} />;
   }
 
-  const submitCurrentReview = workspace?.review_eligible && reviewLoop?.can_review !== false && !released && currentRun &&
-    <Button variant="outline" disabled={reviewActionsDisabled || reviewSent && workspace.review_target?.run_id === currentRun}
+  // On the result step "当前结果" is the result on screen, e.g. a same-material repeat of this version; it is
+  // handed over only when that result itself qualifies. The final check keeps this version's own trial, and
+  // lists each follow-up with its own button.
+  const reviewRun = step === "result" ? shownRun : currentRun;
+  const reviewRunEligible = reviewRun === currentRun ? Boolean(workspace?.review_eligible)
+    : Boolean(followUps.find(attempt => attempt.run_id === reviewRun)?.review_eligible);
+  const anyReviewEligible = workspace?.review_eligible || step === "result" && followUps.some(attempt => attempt.review_eligible);
+  const submitCurrentReview = anyReviewEligible && reviewLoop?.can_review !== false && !released && currentRun && reviewRun &&
+    <Button variant="outline" disabled={!reviewRunEligible || reviewActionsDisabled || reviewSent && workspace.review_target?.run_id === reviewRun}
       onClick={() => void action(async () => {
-        await updateFeedback({ review_run_id: currentRun });
+        await updateFeedback({ review_run_id: reviewRun });
         setStep("check");
       })}>用当前结果交给管理员</Button>;
 
@@ -801,7 +848,9 @@ export function NewAuthoringWorkspace({ initial, notice, onDraftCreated }: {
           disabled={busy || !canWrite} locked={Boolean(materialVersion)} action={configurationAction} renderReport={reportEditor} />}
         {ui.configOwnsMaterial && materialVersion && !ui.configOwnsSwap && reportEditor()}
         {asksAtRun && !pendingRevision && <>
-          <RunFieldsEditor rows={runRows} onRows={setRunRows} disabled={busy || !canWrite} />
+          <RunFieldsEditor rows={runRows} onRows={setRunRows} disabled={busy || !canWrite} sections={sectionTitles}
+            suggestions={runQuestionSuggestions(workspace).filter(item => !settledQuestions.includes(item.label))}
+            onSettle={label => setSettledQuestions(current => [...current, label])} />
           {currentVersion && (runFieldsEdited || workspace.run_fields_changed) &&
             <p role="status" className="text-sm">使用时要问的内容改过了，开始试跑会按新内容重新试一次。</p>}
           <RunFieldAnswers rows={runRows} values={runValues} onValues={setRunValues} disabled={busy || !canWrite}
@@ -945,19 +994,22 @@ export function NewAuthoringWorkspace({ initial, notice, onDraftCreated }: {
                   : feedback?.marks?.some(mark => mark.unit_id === null) ? "核对全部重跑范围" : "核对标记项重跑范围"}</Button> :
               nothingToRevise ? <div className="space-y-2">
                 {currentRun && shownRun === currentRun ? <>
-                  <p role="status" className="text-sm">要求不用改。可以用同一份{materialName}再跑一次{submitCurrentReview ? "，或直接交给管理员" : ""}。</p>
+                  <p role="status" className="text-sm">要求不用改。可以用同一份{materialName}再跑一次{submitCurrentReview && reviewRunEligible ? "，或直接交给管理员" : ""}。</p>
                   {!showReviewSummary && <div className="flex flex-wrap gap-2">
                     <Button variant="outline" disabled={repeatDisabled}
                       onClick={() => void action(() => followUp("repeat", true))}>同一份再跑一次</Button>
                     {submitCurrentReview}
                   </div>}
                 </> : <p role="status" className="text-sm">要求不用改。这次试跑没有完整做完，可以点上面的“换一份{materialName}”再试。</p>}
-              </div> :
+              </div> : <>
               <Button disabled={busy || !canWrite || unplacedEdit || (!feedback?.reference_delta && !feedback?.changes?.some(change => change.choice && change.choice !== "skip"))
                 || Boolean(feedback?.marks?.some(mark => !feedback.review_choices?.[mark.mark_id] && !feedback.changes?.find(change => change.mark_id === mark.mark_id)?.choice))}
                 onClick={() => void action(revise)}>{readback ? "开始试跑新版"
                   : ui?.revisionAction || ui?.showRevisionImpact && revisionImpact?.revision !== workspace?.workspace_revision
-                    ? "核对这批改动" : hasSelfEdit(shownRun) ? "查看新版中的改动" : "确认这批改动，再试一次"}</Button>}
+                    ? "核对这批改动" : hasSelfEdit(shownRun) ? "查看新版中的改动" : "确认这批改动，再试一次"}</Button>
+              {canChangeRunAnswers && <p role="note" className="text-sm text-muted-foreground">
+                这次用上次的填写内容试跑，便于对比；要换内容请先点“改一下填写再试”。</p>}
+            </>}
             {readback && reservation?.base_run_id === shownRun && <RevisionReadback preview={readback} />}
           </>}
         </div>}

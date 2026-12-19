@@ -221,14 +221,22 @@ class BrowserRegressionTests(unittest.TestCase):
         self.assertTrue(blocks[inserted - 1]["text"].endswith("雌性和雌性"))
         self.assertTrue(blocks[inserted + 1]["text"].startswith("(1)"))
         self.assertEqual(
-            "".join(b["text"] for b in blocks),
+            [b for b in blocks if b.get("page_no") != 5],
+            [b for b in base["blocks"] if b.get("page_no") != 5],
+        )
+
+        def reading_order(block):
+            return block.get("page_no", 0), block.get("page_order_index", 0)
+
+        self.assertEqual(
+            "".join(b["text"] for b in sorted(blocks, key=reading_order)),
             "".join(
                 (
                     b["text"]
                     if b["block_id"] != target["block_id"]
                     else b["text"][:offset] + p["text"] + b["text"][offset:]
                 )
-                for b in sorted(base["blocks"], key=lambda b: (b.get("page_no", 0), b.get("page_order_index", 0)))
+                for b in sorted(base["blocks"], key=reading_order)
             ),
         )
         rebuild_document_ir_derived_fields(fixed)

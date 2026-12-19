@@ -694,7 +694,24 @@ def get_structure_repair(
         (str(row.get("source_document_id") or ""),),
     ) or {}
     request_status = str(row.get("request_status") or "queued")
+    payload = loads_json(row.get("repair_payload_json"), {})
+    from app.services import document_local_table_repair as local
+
+    local_attempt = None
+    if row.get("repair_kind") == "table" and local.is_local_payload(payload):
+        local.validate_record(row, payload)
+        local_attempt = local._attempt(conn, row, payload, document)
     if (
+        local_attempt and local_attempt.get("new_pair")
+    ):
+        # The successful activation receipt identifies the original result
+        # even if another projection was later built for the same parse.
+        status = local_attempt["status"]
+        if status == "already_active":
+            status = "active"
+        result_parse_run_id = local_attempt["new_pair"]["parse_run_id"]
+        result_projection = {"projection_id": local_attempt["new_pair"]["projection_id"]}
+    elif (
         request_status == contract.REQUEST_SUCCESS
         and result_parse_run_id
         and result_parse_run_id == str(document.get("active_parse_run_id") or "")
@@ -713,6 +730,7 @@ def get_structure_repair(
         status = "stale"
     else:
         status = request_status
+    projection_rule_replay = (local_attempt or {}).get("projection_rule_replay")
     return {
         "repair_id": row.get("repair_id"),
         "repair_kind": row.get("repair_kind"),
@@ -727,6 +745,7 @@ def get_structure_repair(
         "result_parse_run_id": result_parse_run_id,
         "result_projection_id": (result_projection or {}).get("projection_id"),
         "created_at": row.get("created_at"),
+        **({"projection_rule_replay": projection_rule_replay} if projection_rule_replay else {}),
     }
 
 
@@ -933,7 +952,8 @@ def build_repaired_ir_bundle(
     if (
         str(base_ir.get("ir_hash") or "") != str(repair.get("base_document_ir_hash") or "")
         or str(loaded.get("raw_artifact_hash") or "") != str(repair.get("raw_artifact_hash") or "")
-        or (repair.get("repair_kind") != "text_supplement" and not isinstance(loaded.get("raw_ocr_payload"), dict))
+        or (repair.get("repair_kind") not in {"text_supplement", "page_text"}
+            and not isinstance(loaded.get("raw_ocr_payload"), dict))
     ):
         raise DocumentStructureRepairError("structure_repair_stale_artifact", status=409)
     payload = loads_json(repair.get("repair_payload_json"), {}) or {}
@@ -944,7 +964,14 @@ def build_repaired_ir_bundle(
     repair_kind = str(repair.get("repair_kind") or "table")
     remove_ids: set[str] = set()
     image_repair = False
-    if repair_kind == "table":
+    from app.services import document_local_table_repair as local
+
+    local_table = repair_kind == "table" and local.is_local_payload(payload)
+    if local_table:
+        local.prepare(conn, document["doc_id"], repair, payload)
+        repaired_ir, local_target, _ = local.derive(base_ir, payload, repair["repair_hash"])
+        repaired_ir["parse_run_id"] = new_parse_run_id
+    elif repair_kind == "table":
         from app.services.document_failed_table_repair_service import table_repair_candidates, image_confirmation, IMAGE_CONFIRMATION_VERSION
         candidate = next(
             (
@@ -1016,10 +1043,18 @@ def build_repaired_ir_bundle(
 
         repaired_ir = build_text_repair(conn, document, base_ir, repair, payload)
         repaired_ir["parse_run_id"] = new_parse_run_id
+    elif repair_kind == "page_text":
+        from app.services.document_page_text_repair_service import (
+            REPAIR_SOURCE, build_page_text_repair,
+        )
+
+        repaired_ir = build_page_text_repair(document, base_ir, repair, payload, loaded.get("raw_ocr_payload"))
+        repaired_ir["parse_run_id"] = new_parse_run_id
     else:
         raise DocumentStructureRepairError("structure_repair_kind_invalid", status=409)
+    parser_source = REPAIR_SOURCE if repair_kind == "page_text" else "manual_structure_repair"
     repaired_ir["parser_sources"] = list(
-        dict.fromkeys([*(repaired_ir.get("parser_sources") or []), "manual_structure_repair"])
+        dict.fromkeys([*(repaired_ir.get("parser_sources") or []), parser_source])
     )
     from app.services import document_distillation_ir_service as ir_engine
     from app.services import document_distillation_scope as scope_engine
@@ -1041,6 +1076,9 @@ def build_repaired_ir_bundle(
         from app.services.document_table_page_safety_service import allow_confirmed_table
         table_page_safety = allow_confirmed_table(table_page_safety, repaired_ir, table["table_id"])
     coverage_ledger = build_source_coverage_ledger(repaired_ir)
+    if local_table:
+        table_page_safety = local.update_safety(table_page_safety, repaired_ir, local_target, local.cell_text.page_number(payload["edit"]))
+        coverage_ledger = local.carry_coverage(conn, base_ir, repaired_ir, coverage_ledger, payload)
     structural_packet, structure_map = scope_engine.build_structure_artifacts(
         ir_engine.build_scope_source_packet(repaired_ir)
     )
@@ -1051,6 +1089,8 @@ def build_repaired_ir_bundle(
         "structure_repair_hash": repair.get("repair_hash"),
         "base_parse_run_id": repair.get("base_parse_run_id"),
     }
+    if repair_kind == "page_text" or local_table:
+        manifest["page_coverage"] = copy.deepcopy(repaired_ir["page_coverage"])
     visual_structure_shadow = copy.deepcopy(loaded.get("visual_structure_shadow"))
     if isinstance(visual_structure_shadow, dict):
         # Preserve the model/candidate audit trail, but never serve a shadow

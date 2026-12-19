@@ -309,7 +309,7 @@ class RecordWritingTests(unittest.TestCase):
         e.generate()
         self.assertEqual(len(requests), 4)
         self.assertEqual(requests[1][1], requests[2][1])
-        self.assertIn('标题前', requests[2][0]['content'])
+        self.assertIn('"## 票务安排"', requests[2][0]['content'])
         self.assertEqual([p['status'] for p in e.generation_parts], ['generated', 'failed', 'generated'])
         self.assertNotIn('不应采用', e.prose)
         self.assertIn('活动背景', e.prose)
@@ -656,7 +656,7 @@ class RecordWritingTests(unittest.TestCase):
         e.reader.read.return_value=dict(items=materials,complete=True)
         e.prepare()
         packing=e.steps[-1]
-        inputs=[writing.estimate_tokens(e.budget.payload(e.generation_messages(s.key),
+        inputs=[e.budget.estimate_tokens(e.budget.payload(e.generation_messages(s.key),
             e.generation_tools(),e.kwargs)) for s in e.shape.sections]
         self.assertEqual(packing['minimum_calls'],4)
         self.assertEqual(packing['generation_inputs_estimated'],inputs)
@@ -721,7 +721,7 @@ class RecordWritingTests(unittest.TestCase):
                 e.prepare()
                 self.assertEqual(len(e.batches),1)
                 actual=e.budget.payload(e.generation_messages(),e.generation_tools(),e.kwargs)
-                self.assertEqual(e.steps[-1]['generation_input_estimated'],writing.estimate_tokens(actual))
+                self.assertEqual(e.steps[-1]['generation_input_estimated'],e.budget.estimate_tokens(actual))
                 self.assertEqual(e.steps[-1]['batches'],1)
             self.assertEqual(e.facts,[])
             self.assertEqual(e.coverage.summary()['delivered_chars'],0)

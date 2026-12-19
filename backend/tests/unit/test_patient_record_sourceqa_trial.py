@@ -9,6 +9,9 @@ from pathlib import Path
 from types import SimpleNamespace
 import unittest
 from unittest.mock import MagicMock, patch
+
+import httpx
+
 from app.services import patient_record_sourceqa_service as trial
 from app.services import patient_record_sourceqa_index as index
 from app.services import patient_record_sourceqa_reading as reading
@@ -128,6 +131,47 @@ class Indexing(unittest.TestCase):
             with self.assertRaisesRegex(ValueError,'EMBEDDING_NOT_AUTHORIZED'):
                 vector._upsert_qdrant_points('http://invalid','isolated',[unit()],raise_on_error=True)
             remote.assert_not_called()
+
+    def test_patient_record_vectors_after_upstream_403(self):
+        from app.llm import embedding
+        from app.retrieval import vector_qdrant as vector
+
+        chunks = [unit("片段甲"), {**unit("片段乙"), "chunk_id": "c2"}]
+        settings = SimpleNamespace(
+            embedding_model_name="fixture-model", embedding_api_key="fixture-key",
+            embedding_api_base="https://embedding.invalid/v1", embedding_dim=3,
+            embedding_timeout_seconds=2.0,
+        )
+        request = httpx.Request("POST", "https://embedding.invalid/v1/embeddings")
+        rejected = httpx.Response(403, request=request, json={"error": {"type": "upstream_error"}})
+        expected = [[0.1, 0.2, 0.3], [0.4, 0.5, 0.6]]
+        single_replies = [
+            httpx.Response(200, request=request, json={"data": [{"index": 0, "embedding": values}]})
+            for values in expected
+        ]
+        for recovered, replies in ((True, [rejected, *single_replies]), (False, [rejected, rejected])):
+            with self.subTest(recovered=recovered), \
+                    patch.object(embedding, "get_settings", return_value=settings), \
+                    patch.object(embedding.httpx, "post", side_effect=replies) as post, \
+                    patch.object(vector, "_get_embed_dim", return_value=3), \
+                    patch.object(vector, "_qdrant_request", return_value=(200, {})) as write:
+                if recovered:
+                    self.assertEqual(
+                        vector._upsert_qdrant_points("http://invalid", "isolated", chunks, raise_on_error=True),
+                        2,
+                    )
+                    write.assert_called_once()
+                    method, _url, payload = write.call_args.args
+                    self.assertEqual(method, "PUT")
+                    self.assertEqual(
+                        [(p["payload"]["chunk_id"], p["vector"]) for p in payload["points"]],
+                        [("c", expected[0]), ("c2", expected[1])],
+                    )
+                else:
+                    with self.assertRaisesRegex(ValueError, "EMBEDDING_NOT_AUTHORIZED"):
+                        vector._upsert_qdrant_points("http://invalid", "isolated", chunks, raise_on_error=True)
+                    write.assert_not_called()
+                self.assertEqual(post.call_count, len(replies))
 
     def test_missing_endpoint_allowlist_blocks(self):
         with patch.dict(os.environ,{'PATIENT_RECORD_SOURCEQA_RETRIEVAL_ENDPOINTS':''}), \

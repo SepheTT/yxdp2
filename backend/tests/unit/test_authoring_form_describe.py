@@ -46,6 +46,40 @@ class DescribeTests(unittest.TestCase):
                 legacy, _ = self.run_describe(raw, [output])
                 self.assertNotIn('material_organization', legacy)
 
+    def test_workspace_run_questions_keep_good_items_without_retrying_the_understanding(self):
+        raw = '读一份住院病历写报告。本月名单由使用者每次运行时填写，一行一个药名。第二部分逐一评价名单内药品。'
+        output = reply(processing='encounter', purpose=[raw])
+        good = dict(label='本月名单', source_quote='本月名单由使用者每次运行时填写', name_list=True, list_section='逐一评价')
+        output['run_questions'] = [good, dict(label='超' * 31, source_quote='一行一个药名'),
+                                   dict(label='没有原句'), 'not a question',
+                                   dict(good, label='额外字段', source_quote='第二部分逐一评价名单内药品', unknown=1)]
+        result, calls = self.run_describe(raw, [output], workspace=True)
+        self.assertEqual(len(calls), 1)
+        self.assertFalse(result['fallback'])
+        self.assertEqual([item['label'] for item in result['run_questions']], ['本月名单', '额外字段'])
+        self.assertIn('run_questions', calls[0]['instruction'])
+        legacy, _ = self.run_describe(raw, [output])
+        self.assertNotIn('run_questions', legacy)
+        failed, _ = self.run_describe(raw, [RuntimeError('down')] * 2, workspace=True)
+        self.assertNotIn('run_questions', failed)
+
+    def test_writing_identify_locates_each_run_question_once(self):
+        from app.services.authoring_workspace_writing import run_questions
+
+        text = '本月名单由使用者每次运行时填写。本月名单由使用者每次运行时填写。科室由使用者选择。'
+        kept = run_questions(text, [
+            dict(label='本月名单', source_quote='本月名单由使用者每次运行时填写', name_list=True, list_section='评价'),
+            dict(label='科室', source_quote='科室由使用者选择', name_list=True, list_section='评价'),
+            dict(label='科室', source_quote='科室由使用者选择'),
+            dict(label='', source_quote='科室由使用者选择'),
+            dict(label='空原句', source_quote=''),
+        ], ['评价', '其他'])
+        # The repeated sentence is ambiguous and dropped; a duplicate name is dropped.
+        self.assertEqual(kept, [dict(label='科室', source_quote='科室由使用者选择', name_list=True, list_section='评价')])
+        self.assertEqual(run_questions(text, [dict(label='科室', source_quote='科室由使用者选择', name_list=True,
+                                                   list_section='评价')], ['评价', '评价'])[0]['list_section'], '')
+        self.assertEqual(run_questions(text, None, []), [])
+
     def test_document_columns_stop_before_the_next_instruction(self):
         from app.services.authoring_workspace_document import _row_shape
 

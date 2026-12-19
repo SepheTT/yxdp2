@@ -866,6 +866,11 @@ def _record_writing_projection(shape, report, version, *, body_lengths=None, run
     )
     from app.services.patient_record_sourceqa_enhanced import writing_table_row, writing_table_separator
     writing, refs, aliases = report['record_writing'], _Refs(), {}
+    from app.services.name_list import coverage_gaps, coverage_notes, has_item_body, item_mark, without_marks
+    listed = writing.get('name_list') if isinstance(writing.get('name_list'), dict) else None
+    # The [L] ids only let the host count evaluated hits; readers never see them.
+    unmark = without_marks if listed else (lambda text: text)
+    covered_marks = set()
     source_audit = writing_checkpoint_present(writing) or writing_source_audit_present(writing)
     windowed = windowed_writing_present(writing)
     excerpts = {}
@@ -913,7 +918,7 @@ def _record_writing_projection(shape, report, version, *, body_lengths=None, run
                         fragments.append(text)
                     continue
                 if segment['segment_id'] in part['heading_ids']:
-                    fragments.append(text)
+                    fragments.append(unmark(text))
                     continue  # Subheadings retain original text but are never factual claims.
                 claim = claims[segment['segment_id']]
                 status = claim['projection_status']
@@ -922,6 +927,7 @@ def _record_writing_projection(shape, report, version, *, body_lengths=None, run
                     fragments.append(_writing_hidden_line(text, _writing_block_words(claim)))
                     continue  # The original stays only in record_writing's audit, never Word/body.
                 body_length += _writing_body_length(text)
+                list_mark = listed and part['key'] == listed.get('section_key') and item_mark(text)
                 sentence_aliases = []
 
                 def marker(match):
@@ -943,7 +949,11 @@ def _record_writing_projection(shape, report, version, *, body_lengths=None, run
                 rendered = _writing_without_alias_series(rendered, known_max)
                 # C-style citation ids are foreign to writing. Keep the
                 # diagnostic in prose and the raw id in the frozen audit.
-                rendered = re.sub(r'\[C[0-9]+\]', '', rendered)
+                rendered = unmark(re.sub(r'\[C[0-9]+\]', '', rendered))
+                if list_mark and has_item_body(rendered):
+                    # Counted from the same shown, unhidden item the reader sees, opening with its id,
+                    # only once markers and citations are gone and words remain.
+                    covered_marks.add(list_mark)
                 sentence_aliases = list(dict.fromkeys(sentence_aliases))
                 if source_audit and claim.get('audit_completed'):
                     sentence_aliases = _writing_display_order(text, claim.get('literal_audit'),
@@ -994,6 +1004,9 @@ def _record_writing_projection(shape, report, version, *, body_lengths=None, run
     incomplete = completion['state'] != 'complete'
     reasons = ['本次写作未完成，已生成正文保留；未核实的句子已就地标注。'] if incomplete else []
     notes = [report['platform_rule_change']] if report.get('platform_rule_change') else []
+    from app.services.material_blocks.date_slice import notes as date_slice_notes
+    # Nothing when every listed category was complete; one plain sentence per gap otherwise.
+    notes.extend(date_slice_notes(writing.get('date_slices')))
     reading = completion['record_writing']['reading']
     if (windowed or reading.get('source_table_gaps')) and not reading['completed']:
         notes.append(writing_reading_notice(reading))
@@ -1001,10 +1014,17 @@ def _record_writing_projection(shape, report, version, *, body_lengths=None, run
     if source_audit and writing.get('semantic_review') is not False:
         notes.append('本次语义复核状态未能确认；出处检查保存信息不完整。')
     projected_writing = writing_without_response_attempts(writing)
+    coverage = {}
+    if listed:
+        listed_notes = coverage_notes(listed, covered_marks)
+        coverage['supplementary_notes'] = listed_notes['notes']
+        if gaps := coverage_gaps(listed, listed_notes):
+            # Structured beside the notes, so the administrator's list reads the same result.
+            coverage['name_list_coverage'] = gaps
     return dict(_base(shape), state='not_checked' if incomplete else 'done', reasons=reasons, notes=notes,
         conclusion=PENDING if shape.conclusion else None, values={}, sections=sections, sources=sources,
         unverified=[], refs=refs.sources, organized=True, record_writing=projected_writing,
-        result_completion=completion)
+        result_completion=completion, **coverage)
 
 
 def saved_record_writing_presentation(view, *, run_id=None, version_id=None, read_writing_excerpt=None):
@@ -1059,15 +1079,19 @@ def saved_record_writing_presentation(view, *, run_id=None, version_id=None, rea
                 piece['source_ids'] = [remap.get(ref, ref) for ref in piece['source_ids']]
         sources[key] = [remap.get(ref, ref) for ref in projected['sources'].get(key, [])]
     # Older saved projections stored their own reading/audit notices; the fresh projection replaces them.
+    from app.services.material_blocks.date_slice import NOTE_PREFIX as DATE_SLICE_NOTE
     notes = [note for note in view.get('notes') or [] if note != SEMANTIC_REVIEW_NOTICE
-             and not str(note).startswith('原文阅读：')]
+             and not str(note).startswith(('原文阅读：', DATE_SLICE_NOTE))]
     notes = list(dict.fromkeys([*notes, *projected['notes']]))
     counts = projected['result_completion']['record_writing']['segments']
     metrics = dict(section_count=sum(n > 0 for n in body_lengths.values()),
         character_count=sum(body_lengths.values()),
         source_count=len({ref for key in body_lengths for ref in sources.get(key, []) if ref in refs}),
         pending_sentence_count=sum(counts[key] for key in ('flagged', 'unreviewed', 'blocked')))
-    return {**view, **{key: projected[key] for key in ('state', 'reasons', 'result_completion')},
+    # The list gaps follow only this fresh projection, never an older saved copy.
+    view = {key: value for key, value in view.items() if key != 'name_list_coverage'}
+    return {**view, **{key: projected[key] for key in ('state', 'reasons', 'result_completion', 'supplementary_notes',
+                                                    'name_list_coverage') if key in projected},
         'sections': sections, 'sources': sources, 'refs': refs, 'notes': notes, 'writing_metrics': metrics,
         'reader_parts': reader_parts}
 

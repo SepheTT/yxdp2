@@ -218,7 +218,6 @@ class RecordContext:
 
     def append(self, resource, budget, kwargs, authority):
         from app.services.per_check_packet_service import messages, submission_tool
-        from app.services.material_blocks.run_budget import estimate_tokens
         data = resource['input']
         windows = {w['source_ref']:deepcopy(w) for w in data['windows']['windows']}
         metadata = []
@@ -226,7 +225,7 @@ class RecordContext:
         # change budget limits or let context evict already prepared references.
         ceiling = max(0, budget.max_input - 1024)
         def size():
-            return estimate_tokens(budget.payload(messages(resource), [submission_tool(resource)], kwargs))
+            return budget.estimate_tokens(budget.payload(messages(resource), [submission_tool(resource)], kwargs))
         for selector in resource['check']['input_scope'].get('fields') or []:
             if not selector.get('record_source'):
                 continue

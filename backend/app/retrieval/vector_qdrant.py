@@ -11,11 +11,20 @@ import urllib.request
 from typing import Any
 
 from app.core.config import get_settings
-from app.llm.embedding import embed_single, embed_texts, embed_texts_with_diagnostics, embed_texts_with_status
+from app.llm.embedding import (
+    GATEWAY_BAD_RESPONSE_CODE,
+    embed_single,
+    embed_texts,
+    embed_texts_with_diagnostics,
+    embed_texts_with_status,
+)
 
 
 DISTILLED_PROJECTION_KIND = "distilled_skill_v1"
 DOCUMENT_SOURCE_PROJECTION_KIND = "document_source_v1"
+_EMBEDDING_FAILURE_KINDS = {
+    "adapter_error", "http_status", "no_api_key", "response_shape", "result_count", "timeout", "transport",
+}
 
 
 def _get_embed_dim() -> int:
@@ -269,9 +278,8 @@ def _ensure_qdrant_collection(base_url: str, collection: str, *, patient_record:
 
     on_disk = os.getenv("QDRANT_ON_DISK", "true").strip().lower() in {"1", "true", "yes", "on"}
     dim = _get_embed_dim()
+    # HNSW 索引图保留 Qdrant 默认（内存）；QDRANT_ON_DISK 只决定向量放不放磁盘。
     payload = {"vectors": {"size": dim, "distance": "Cosine", "on_disk": on_disk}}
-    if on_disk:
-        payload["hnsw_config"] = {"on_disk": True}
     code, data = _qdrant_request("PUT", f"{base_url}/collections/{collection}", payload)
     if patient_record and code in {401, 403}:
         raise ValueError("PATIENT_RECORD_INDEX_VECTOR_NOT_AUTHORIZED")
@@ -311,11 +319,13 @@ def _upsert_qdrant_points(
     for idx in range(0, len(rows), batch_size):
         window = rows[idx : idx + batch_size]
 
-        # Batch embed all texts in this window at once
+        patient_record = any(chunk.get("source_scope") == "patient_record" for _, chunk in window)
         texts = [str(chunk.get("search_text") or chunk.get("text") or "") for _, chunk in window]
-        vectors, status, diagnostic = embed_texts_with_diagnostics(texts)
+        vectors, status, diagnostic = embed_texts_with_diagnostics(
+            texts, split_gateway_403=not patient_record, split_timeout=True,
+        )
         valid = _vectors_are_valid(vectors, expected=len(window), dimension=_get_embed_dim())
-        if any(chunk.get("source_scope") == "patient_record" for _, chunk in window):
+        if patient_record:
             if status == "placeholder" or diagnostic.get("http_status") in {400, 401, 403, 404}:
                 raise ValueError("PATIENT_RECORD_INDEX_EMBEDDING_NOT_AUTHORIZED")
             if status != "remote_ok" or not valid:
@@ -324,7 +334,21 @@ def _upsert_qdrant_points(
             # Offline (no API key) keeps its deterministic placeholders; a failed
             # remote call must never index hash vectors as if they were real.
             if raise_on_error:
-                raise RuntimeError(f"INDEX_EMBEDDING_UNAVAILABLE: {status}")
+                details = [f"INDEX_EMBEDDING_UNAVAILABLE: {status}"]
+                failure_kind = diagnostic.get("failure_kind")
+                if failure_kind in _EMBEDDING_FAILURE_KINDS:
+                    details.append(f"failure_kind={failure_kind}")
+                elif not valid:
+                    details.append("failure_kind=invalid_vectors")
+                http_status = diagnostic.get("http_status")
+                if type(http_status) is int and 100 <= http_status <= 599:
+                    details.append(f"http_status={http_status}")
+                if diagnostic.get("gateway_code") == GATEWAY_BAD_RESPONSE_CODE:
+                    details.append(f"gateway_code={GATEWAY_BAD_RESPONSE_CODE}")
+                elif diagnostic.get("upstream_rejection") is True:
+                    details.append("gateway_code=upstream_error")
+                details.extend((f"batch={idx // batch_size + 1}", f"batch_size={len(window)}"))
+                raise RuntimeError(" ".join(details))
             return written
 
         points = []
@@ -380,7 +404,7 @@ def _upsert_qdrant_points(
             {"points": points},
         )
         if code >= 300:
-            if code in {401, 403} and any(chunk.get("source_scope") == "patient_record" for _, chunk in window):
+            if code in {401, 403} and patient_record:
                 raise ValueError("PATIENT_RECORD_INDEX_VECTOR_NOT_AUTHORIZED")
             if raise_on_error:
                 raise RuntimeError(f"Qdrant upsert failed: status={code}")
@@ -509,6 +533,7 @@ def upsert_distilled_semantic_chunks(chunks: list[dict[str, Any]]) -> dict[str, 
         vectors, status = embed_texts_with_status(
             [str(chunk.get("search_text") or chunk.get("text") or "") for chunk in window],
             model=settings.embedding_model_name,
+            split_timeout=True,
         )
         if status != "remote_ok":
             return {**base_result, "written_count": written, "embedding_status": status}
@@ -544,7 +569,11 @@ def upsert_distilled_semantic_chunks(chunks: list[dict[str, Any]]) -> dict[str, 
     }
 
 
-def upsert_document_source_semantic_chunks(chunks: list[dict[str, Any]]) -> dict[str, Any]:
+def upsert_document_source_semantic_chunks(
+    chunks: list[dict[str, Any]],
+    *,
+    split_timeout: bool = False,
+) -> dict[str, Any]:
     """Strictly embed run-scoped source chunks without accepting hash fallback."""
     settings = get_settings()
     identity = distilled_embedding_identity()
@@ -582,6 +611,7 @@ def upsert_document_source_semantic_chunks(chunks: list[dict[str, Any]]) -> dict
         vectors, status = embed_texts_with_status(
             [str(chunk.get("search_text") or chunk.get("text") or "") for chunk in window],
             model=settings.embedding_model_name,
+            split_timeout=split_timeout,
         )
         if status != "remote_ok":
             return {**base_result, "written_count": written, "embedding_status": status}
@@ -1581,3 +1611,40 @@ def scroll_qdrant_chunk_identities_by_run(
         if next_offset is None:
             break
     return identities
+
+
+def read_qdrant_projection_points(projection_id: str, *, expected_count: int) -> list[dict[str, Any]] | None:
+    """Read actual vectors and payloads, including foreign tokens in this projection."""
+    settings = get_settings()
+    if settings.vector_backend != "qdrant" or not settings.qdrant_url:
+        return None
+    endpoint = f"{settings.qdrant_url.rstrip('/')}/collections/{settings.qdrant_collection}"
+    code, data = _qdrant_request("GET", endpoint, None)
+    if code != 200:
+        raise RuntimeError("Qdrant collection readback unavailable")
+    size = data["result"]["config"]["params"]["vectors"]["size"]
+    if type(size) is not int or size <= 0:
+        raise RuntimeError("Qdrant vector schema unavailable")
+    query = {"filter": {"must": [{"key": "projection_id", "match": {"value": projection_id}}]},
+             "limit": 128, "with_payload": True, "with_vector": True}
+    points = []
+    offsets = set()
+    while True:
+        code, data = _qdrant_request("POST", endpoint + "/points/scroll", query)
+        if code != 200:
+            raise RuntimeError("Qdrant projection readback unavailable")
+        result = data["result"]
+        batch = result["points"]
+        if not isinstance(batch, list) or any(not isinstance(p, dict) or not isinstance(p.get("vector"), list)
+                                              or len(p["vector"]) != size for p in batch):
+            raise RuntimeError("Qdrant vector schema mismatch")
+        points.extend(batch)
+        if len(points) > expected_count:
+            raise RuntimeError("Qdrant projection membership mismatch")
+        offset = result.get("next_page_offset")
+        if offset is None:
+            return points
+        if not batch or offset in offsets:
+            raise RuntimeError("Qdrant projection membership mismatch")
+        offsets.add(offset)
+        query["offset"] = offset

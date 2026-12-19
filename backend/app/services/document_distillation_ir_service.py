@@ -305,6 +305,7 @@ def rebuild_document_ir_derived_fields(document_ir: dict[str, Any]) -> dict[str,
                     "ocr_page_numbers",
                     "text_supplement_operations",
                     "text_supplement_inverse_markers",
+                    "page_repair_manifest",
                 )
                 if key in ir
             },

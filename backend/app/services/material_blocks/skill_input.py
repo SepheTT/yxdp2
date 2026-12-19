@@ -19,11 +19,12 @@ from fastapi import HTTPException
 
 from app.core.database import loads_json
 from app.services.material_blocks.assembly import DeliverySet, Preparation, prepare_materials, sent_original
-from app.services.material_blocks.run_budget import RunBudget, LIMITS, UNLEDGERED_MODEL_ATTEMPTS
+from app.services.material_blocks.run_budget import (
+    CAL3_ESTIMATE, RunBudget, LIMITS, UNLEDGERED_MODEL_ATTEMPTS, input_fragment_chars,
+)
 from app.services.material_blocks.runtime import select_materials, item_names
 from app.services.material_blocks.transaction import material_connection_scope, validate_report
 from app.services.patient_record_output_budget import encoded, paginate, size, OUTPUT_LIMITS, REPEATED_RESULT_NOTICE
-from app.services.material_blocks.run_budget import estimate_tokens
 from app.services.structured_table_result_service import INPUT_PRESSURE
 from app.services.tool_loop_budget import _request_shape
 from app.services.tool_runtime.registry import ToolSpec, ToolDispatchResult, Realm, BudgetClass
@@ -31,8 +32,7 @@ from app.services.tool_runtime.registry import ToolSpec, ToolDispatchResult, Rea
 CONTRACT = 'skill_loop_v1'
 READ_TOOLS = frozenset(('patient_record_overview', 'patient_record_list_records',
     'patient_record_search', 'patient_record_read_original', 'patient_record_medication_list'))
-# A first request above this share of the per-call input cap starts from the
-# catalogue instead: navigation and counts first, medication rows on demand.
+# Half the per-call input cap is the default fast gate and the fallback target.
 CATALOGUE_INPUT_RATIO = 0.5
 SEARCH_RESPONSE_CHARS = 4000
 HIT_PAGES_CHARS = 256
@@ -421,13 +421,14 @@ class RecordSkillInput:
     supplement_files = ()
 
     def __init__(self, *, conn, run_id, context, version, tool_set, registry, loop_budget,
-                 prompt, user_input, cancelled=lambda: False, findings_enabled=False):
+                 prompt, user_input, cancelled=lambda: False, findings_enabled=False, llm_kwargs=None):
         from app.services.material_blocks.contracts import validate_plan
         from app.services.material_blocks import supplements
         self.conn, self.run_id, self.context = conn, run_id, deepcopy(context)
         self.version = version
         self.registry, self.loop_budget = registry, loop_budget
         self.cancelled, self.steps = cancelled, []
+        self.llm_kwargs = dict(llm_kwargs or {})
         self.findings_enabled = findings_enabled
         self.findings = {}
         # not_found means looked up and not seen: reading a few pages, or searching for
@@ -444,7 +445,10 @@ class RecordSkillInput:
         # New skills use explicit source-bound arithmetic below instead.
         self.plan['blocks'] = [b for b in self.plan['blocks'] if b['block'] != 'compute.medication_math']
         self.delivery.ledger_mode = self.plan['ledger_mode']
-        self.budget = RunBudget(self.plan['limits'], started=loop_budget.started, clock=loop_budget.clock)
+        self.budget = RunBudget(self.plan['limits'], started=loop_budget.started, clock=loop_budget.clock,
+            estimate_policy=loop_budget.estimate_policy,
+            payload_builder=lambda messages, tools, options: loop_budget.payload(
+                messages, tools, {**self.llm_kwargs, **options}))
         if loop_budget.frozen_limits is not None:
             self.budget.limits.update(max_prompt_tokens=loop_budget.max_input, max_total_prompt_tokens=loop_budget.max_total_input, max_run_seconds=loop_budget.max_seconds,
                 stop_supplement_seconds=max(0,loop_budget.max_seconds-loop_budget.reserve_seconds))
@@ -550,10 +554,11 @@ class RecordSkillInput:
                     original['source'].pop('excerpt', None)
                     if self.delivery.facts_first:
                         sent_original(original)
-        self._choose_input_mode(prompt, user_input)
+        supplement_reserve_tokens = min(12000, loop_budget.max_input // 4)
+        self._choose_input_mode(prompt, user_input, supplement_reserve_tokens)
         first_packets = {m['attachment']: m for m in self.materials if m.get('attachment')}
         self.materials = select_materials(self.materials, prompt, user_input, tool_set.schemas, self.budget,
-            reserve_tokens=min(12000, loop_budget.max_input // 4),
+            reserve_tokens=supplement_reserve_tokens,
             facts_first=self.delivery.facts_first, extra=[dict(role='user', content=encoded(self.navigation()))],
             view=self.compact_view.messages if self.compact_view else None)
         for material in self.materials:
@@ -590,14 +595,14 @@ class RecordSkillInput:
         self._attach_pending_reads()
         if self.record_overview:
             messages = [dict(role='system', content=prompt), dict(role='user', content=user_input), self.message()]
-            estimated = estimate_tokens(loop_budget.payload(messages, tool_set.schemas, {}))
+            estimated = loop_budget.estimate_tokens(loop_budget.payload(messages, tool_set.schemas, self.llm_kwargs))
             # Choose the mode and all material first. Navigation alone uses the spare room.
             threshold = int(loop_budget.max_input * CATALOGUE_INPUT_RATIO)
-            remaining = 2 * (threshold - estimated) - 4
+            remaining = input_fragment_chars(threshold - estimated, loop_budget.estimate_policy) - 4
             if remaining > 0:
                 self.document_navigation = project_document_navigation(self.record_overview.get('items', []), remaining)
                 messages[-1] = self.message()
-                if estimate_tokens(loop_budget.payload(messages, tool_set.schemas, {})) > threshold:
+                if loop_budget.estimate_tokens(loop_budget.payload(messages, tool_set.schemas, self.llm_kwargs)) > threshold:
                     self.document_navigation = None
         self.steps.append(dict(step='record_initial_input_composition', input_mode=self.input_mode,
             prompt_chars=len(prompt), user_input_chars=len(user_input),
@@ -609,7 +614,7 @@ class RecordSkillInput:
             model_message_chars=len(self.message()['content']),
             **({'model_view_message_chars': len(self.compact_view.message(self.message())['content'])}
                if self.compact_view else {}),
-            estimate_policy='ceil(serialized_request_chars * 0.5) + 512; provider usage is authoritative'))
+            estimate_policy=loop_budget.estimate_policy))
         self.steps.append(dict(step='material_prefetch', execution_owner='python_skill_tool_loop',
             prepared_material_chars=len(self.message()['content']),
             resource_snapshot={k:context[k] for k in ('encounter_id', 'version_id', 'parse_run_id')},
@@ -623,6 +628,7 @@ class RecordSkillInput:
             objects=deepcopy(list(self.preparation.enumerated_objects.values()))))
         self.sent_hashes = set()
         self.sent_tool_hashes = set()
+        self.latest_original_tail = None
         # Declared runs: page locators the first sent packet delivered in full,
         # fixed when input_sent observes it; void once that packet is compacted.
         self.first_full_pages = None
@@ -642,13 +648,15 @@ class RecordSkillInput:
         self.steps.append(dict(step='record_loop_budget', max_input=loop_budget.max_input,
             max_attempts=loop_budget.max_attempts, max_total_input=loop_budget.max_total_input,
             limit_sources=deepcopy(loop_budget.limit_provenance),
-            supplement_reserve_tokens=min(12000, loop_budget.max_input // 4),
+            supplement_reserve_tokens=supplement_reserve_tokens,
             record_search_page_size=20, record_search_response_chars=SEARCH_RESPONSE_CHARS,
             kb_search_content_chars=min(40000, loop_budget.max_input // 2),
             kb_search_budget_policy='up_to_10_x_4000_chars; quarter_request_tokens; shared_ranked_prefixes'))
 
-    def _choose_input_mode(self, prompt, user_input):
-        """Fast path unless the first request would exceed half the per-call cap.
+    def _choose_input_mode(self, prompt, user_input, supplement_reserve_tokens):
+        """Use half the per-call cap by default. Calibrated findings runs with
+        frozen input and output limits may start fast below the reclaim trigger
+        after reserving room for supplements.
 
         The catalogue input withholds only the medication block; a still too
         large request keeps only the counts and catalogue page 1. The frozen
@@ -656,14 +664,19 @@ class RecordSkillInput:
         """
         budget = self.loop_budget
         threshold = int(budget.max_input * CATALOGUE_INPUT_RATIO)
+        fast_threshold = threshold
+        if budget.estimate_policy == CAL3_ESTIMATE and self.findings_enabled \
+                and budget.frozen_limits and budget.max_output is not None:
+            fast_threshold = max(threshold,
+                int(budget.max_input * RECORD_CONTEXT_WINDOW_TRIGGER_RATIO) - supplement_reserve_tokens)
         self.material_summary = self._material_summary()
         def first_request():
-            return estimate_tokens(budget.payload([dict(role='system', content=prompt),
-                dict(role='user', content=user_input), self.message()], self.tool_set.schemas, {}))
+            return budget.estimate_tokens(budget.payload([dict(role='system', content=prompt),
+                dict(role='user', content=user_input), self.message()], self.tool_set.schemas, self.llm_kwargs))
         estimates = {}
         if self.input_mode == 'fast':
             estimates['fast'] = first_request()
-            if estimates['fast'] > threshold:
+            if estimates['fast'] > fast_threshold:
                 self.input_mode = 'catalogue'
         if self.input_mode != 'fast':
             self.record_index_pages = [self.record_index]
@@ -678,10 +691,11 @@ class RecordSkillInput:
                 if estimates['summary'] > threshold and self._trim_declared(first_request, threshold):
                     estimates['declared_trimmed'] = first_request()
         self.steps.append(dict(step='record_input_mode', input_mode=self.input_mode,
-            threshold_tokens=threshold, max_input=budget.max_input, estimated_tokens=estimates,
+            fast_threshold_tokens=fast_threshold, threshold_tokens=threshold,
+            max_input=budget.max_input, estimated_tokens=estimates,
             large_ledger=self.large_ledger, ledger_entries=len(self.delivery.expected),
             withheld_blocks=[m['block_id'] for m in self.withheld_materials],
-            estimate_policy='ceil(serialized_request_chars * 0.5) + 512'))
+            estimate_policy=budget.estimate_policy))
 
     def _attach_pending_reads(self):
         """Name the read_original arguments of objects the first packet leaves
@@ -823,7 +837,7 @@ class RecordSkillInput:
             return
         budget = self.loop_budget
         original_payload = budget.payload(messages, tools, kwargs)
-        before = estimate_tokens(original_payload)
+        before = budget.estimate_tokens(original_payload)
         if not force and before < budget.max_input * INPUT_PRESSURE:
             return
         previous = budget.last_request
@@ -911,7 +925,7 @@ class RecordSkillInput:
                 compacted_hashes.add(hashlib.sha256(reduced_content.encode()).hexdigest())
                 count += 1
         if count:
-            after = estimate_tokens(budget.payload(candidates, tools, kwargs))
+            after = budget.estimate_tokens(budget.payload(candidates, tools, kwargs))
             frees_capacity = before - after >= before * HISTORY_MIN_SAVINGS_RATIO
             necessary = (after < before and before + budget.admission_tokens(original_payload) > budget.max_input
                          and after <= budget.max_input)
@@ -936,7 +950,7 @@ class RecordSkillInput:
         # Finalize appends a host instruction after this callback; leave room.
         target_tokens = max(1, self.loop_budget.max_input - (512 if force else 0))
         for message in messages:
-            if estimate_tokens(self.loop_budget.payload(messages, tools, kwargs)) <= target_tokens:
+            if self.loop_budget.estimate_tokens(self.loop_budget.payload(messages, tools, kwargs)) <= target_tokens:
                 break
             if message.get('role') != 'tool': continue
             try: payload = json.loads(message.get('content') or '')
@@ -959,7 +973,7 @@ class RecordSkillInput:
                 candidate = deepcopy(original)
                 bound_kb_results(candidate, middle)
                 message['content'] = encoded(candidate)
-                if estimate_tokens(self.loop_budget.payload(messages, tools, kwargs)) <= target_tokens:
+                if self.loop_budget.estimate_tokens(self.loop_budget.payload(messages, tools, kwargs)) <= target_tokens:
                     payload, best = candidate, message['content']
                     low = middle + 1
                 else:
@@ -978,7 +992,7 @@ class RecordSkillInput:
         if count:
             self.steps.append(dict(step='record_context_compaction', messages=count,
                 input_tokens_before=before,
-                input_tokens_after=estimate_tokens(self.loop_budget.payload(messages, tools, kwargs)),
+                input_tokens_after=self.loop_budget.estimate_tokens(self.loop_budget.payload(messages, tools, kwargs)),
                 evidence_policy='previously_delivered_only; source_receipts; host_originals_unchanged'))
 
     def _compact_consumed_catalogue_pages(self, messages):
@@ -1026,7 +1040,7 @@ class RecordSkillInput:
 
     def _apply_context_window(self, messages, tools, kwargs, force=False):
         budget = self.loop_budget
-        size = lambda: estimate_tokens(budget.payload(messages, tools, kwargs))
+        size = lambda: budget.estimate_tokens(budget.payload(messages, tools, kwargs))
         before = size()
         if not force and before < budget.max_input * RECORD_CONTEXT_WINDOW_TRIGGER_RATIO:
             return
@@ -1087,7 +1101,7 @@ class RecordSkillInput:
             # a pending call, assistant text, IDs, or provider reasoning fields.
             arguments = function.get('arguments')
             if (name == 'record_finding' and isinstance(arguments, str)
-                    and estimate_tokens(arguments) - 512 > RECORD_FINDING_ARGUMENT_STUB_MIN_TOKENS):
+                    and budget.estimate_tokens(arguments) - budget.estimate_tokens('') + 1 > RECORD_FINDING_ARGUMENT_STUB_MIN_TOKENS):
                 function['arguments'] = arguments_stub
                 shortened += 1
             self.sent_tool_hashes.add(hashlib.sha256(encoded(message).encode()).hexdigest())
@@ -1117,7 +1131,7 @@ class RecordSkillInput:
                         break
                     self.window_warned.add(messages[index].get('tool_call_id'))
                     warning.extend(r for r in _source_refs(messages[index].get('content')) if r not in warning)
-                    excess -= estimate_tokens(messages[index]) - 512
+                    excess -= budget.estimate_tokens(messages[index]) - budget.estimate_tokens('') + 1
                 messages.append(dict(role='user', content=RECORD_CONTEXT_WINDOW_WARNING.format(
                     refs='、'.join(warning) or '较早的原文')))
         if evicted or shortened or warning:
@@ -1746,7 +1760,7 @@ class RecordSkillInput:
                 refs.extend(i['source'] for m in packets if self._declared(m)
                             for i in m.get('items', []) if isinstance(i.get('source'), dict))
                 self.steps.append(dict(step='material_model_delivery', payload_hash=digest,
-                    input_tokens_estimated=estimate_tokens(self.loop_budget.payload(messages, self.tool_set.schemas, {})),
+                    input_tokens_estimated=self.loop_budget.estimate_tokens(self.loop_budget.payload(messages, self.tool_set.schemas, self.llm_kwargs)),
                     blocks=[dict(block_id=m['block_id'], coverage=m['coverage']) for m in packets],
                     record_ranges=[{k:r[k] for k in ('source_ref','start','end')} for r in refs],
                     supplement_ranges=[dict(source_ref=ref, start=a, end=b)
@@ -1773,8 +1787,15 @@ class RecordSkillInput:
                     'search_skill_kb' if name in ('read_record_reference', 'read_skill_kb_section') else name, delivered)
                 if name == 'patient_record_read_original' or (record_payload and payload.get('results')):
                     from app.services.patient_record_slim_tools import full_source
-                    self._supplement_sources.extend(deepcopy(full_source(payload, i['source']))
-                                                    for i in payload.get('items', []) if i.get('source'))
+                    sources = [deepcopy(full_source(payload, i['source']))
+                               for i in payload.get('items', []) if i.get('source')]
+                    self._supplement_sources.extend(sources)
+                    if (self.findings_enabled and name == 'patient_record_read_original'
+                            and payload.get('ok') is True and sources):
+                        tail = sources[-1]
+                        token = payload.get('continuation')
+                        self.latest_original_tail = (tail if payload.get('has_more') and token
+                            and tail.get('source_ref') == token else None)
                 if payload.get('status') == 'computed':
                     self.delivery.computed_texts = [*self.delivery.computed_texts, payload['text']]
                     if name == 'calculate_record_values' and payload.get('fact_id'):
@@ -1845,6 +1866,9 @@ class RecordSkillInput:
                 objects=frozen_objects))
 
     def returned(self, name, payload, args=None):
+        if name == 'patient_record_read_original' and self.latest_original_tail and (
+                (args or {}).get('continuation') == self.latest_original_tail.get('source_ref')):
+            self.latest_original_tail = None
         self.delivery.search_mentions.returned(name, payload, args)
         self.pending[hashlib.sha256(encoded(payload).encode()).hexdigest()] = name
         self._observe_object_catalogue(name, payload, args)
@@ -1875,10 +1899,60 @@ class RecordSkillInput:
         refs = obj.get('record_refs') or []
         if refs and all(allows(r['source_ref'], **r['subrange']) for r in refs): return True
         # Objects omitted before linking still have frozen source coordinates.
-        locations = obj.get('locations', [])
-        for loc in locations if self.DELIVERY_LOCATIONS is None else locations[:self.DELIVERY_LOCATIONS]:
+        for loc in self._delivery_locations(obj):
             if not self._location_delivered(loc, delivery): return False
         return bool(obj.get('locations'))
+
+    def _delivery_locations(self, obj):
+        locations = obj.get('locations', [])
+        # All physical ranges are required for a declared original fragment.
+        if self.DELIVERY_LOCATIONS is not None and obj.get('block_id') != 'record.original_pages':
+            return locations[:self.DELIVERY_LOCATIONS]
+        return locations
+
+    def _material_declarations(self):
+        # Use the frozen declaration. The default plan is navigation.
+        return (config(self.version).get('material_plan') or {}).get('blocks', [])
+
+    def findings_closeout_pending(self):
+        """Return known pending and readable counts, plus one live read locator."""
+        declared = {item['block'] for item in self._material_declarations()}
+        if not (declared or self.requested_object_ids):
+            return 0, 0, None
+        documents = {d['document_id'] for d in (self.context.get('directory') or {}).get('items', [])
+                     if d.get('unit_ids')}
+        pending = readable = 0
+        locator = continuation = None
+        tail = self.latest_original_tail
+        for key, obj in self.preparation.enumerated_objects.items():
+            if (obj['block_id'] not in declared and key not in self.requested_object_ids
+                    or self._object_delivered(obj)):
+                continue
+            pending += 1
+            missing = [loc for loc in self._delivery_locations(obj)
+                       if self._location_readable(loc) and (not loc.get('record_document_id')
+                           or loc['record_document_id'] in documents) and not self._location_delivered(loc)]
+            if not missing:
+                continue
+            readable += 1
+            if locator is None:
+                first = missing[0]
+                keys = ('record_document_id',) if first.get('record_document_id') else ('page_no', 'unit_id')
+                locator = {k: first[k] for k in keys if first.get(k) is not None}
+            if tail and continuation is None:
+                # Recommend a cursor only when its same-unit suffix can fill
+                # a missing range. A partial read elsewhere is just navigation.
+                for loc in missing:
+                    if (not loc.get('record_document_id') and loc.get('unit_id') == tail.get('unit_id')
+                            and all(loc.get(k) in (None, tail.get(k))
+                            for k in ('page_no', 'version_id', 'parse_run_id', 'locator'))
+                            and type(tail.get('end')) is int and type(tail.get('unit_length')) is int):
+                        start = max(tail['end'], loc.get('start') or 0)
+                        end = min(tail['unit_length'], loc.get('end') or tail['unit_length'])
+                        if start < end and not self._location_delivered(dict(loc, start=start, end=end)):
+                            continuation = dict(continuation=tail['source_ref'])
+                            break
+        return pending, readable, continuation or locator
 
     @staticmethod
     def _location_readable(loc):
@@ -2016,8 +2090,7 @@ class RecordSkillInput:
 
         from app.services.material_blocks.contracts import resolve_params
         from app.services.material_blocks.registry import BLOCKS
-        # Use the frozen declaration, not default_plan or assembly's default names.
-        declarations = (config(self.version).get('material_plan') or {}).get('blocks', [])
+        declarations = self._material_declarations()
         for declaration in declarations:
             block_id, params = declaration['block'], declaration.get('params', {})
             names = params.get('names')

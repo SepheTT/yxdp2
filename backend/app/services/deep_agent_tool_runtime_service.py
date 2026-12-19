@@ -3879,10 +3879,17 @@ def _record_report_digest(content):
     return hashlib.sha256(text.encode()).hexdigest()
 
 
-def _record_report_repair_message(report):
-    return dict(role='user', content=json.dumps({
+def _record_report_repair_message(report, *, format_shape=None):
+    prompt = {
         'instruction':'报告未通过来源/格式核验。修正上一条被拒候选，只用已交付来源，修正或补读后交原合同的严格报告JSON。',
-        'errors':report['audit']['rejections']}, ensure_ascii=False))
+        'errors':report['audit']['rejections']}
+    if format_shape is not None:
+        prompt['instruction'] = (
+            '按下列顶层结构重新提交上一稿，只输出一个 JSON 对象。沿用宿主契约的条目结构，填入能够核实的内容。'
+            '原出处、原文和字符范围原样保留，仅用已经送达的依据。无法证明的内容写入 gaps，'
+            '禁止补造出处或把未检查写成已完成。')
+        prompt['report_shape'] = format_shape
+    return dict(role='user', content=json.dumps(prompt, ensure_ascii=False))
 
 
 def run_tool_runtime_agent(
@@ -4080,7 +4087,14 @@ def run_tool_runtime_agent(
     file_delivery_state = {}
     loop_budget.file_delivery_observer = lambda messages: observe_file_delivery(messages, trace_steps, file_delivery_state)
     from app.services.runtime_limits import apply_budget
-    apply_budget(loop_budget, version_meta.get("_runtime_limits"))
+    frozen_limits = version_meta.get("_runtime_limits")
+    from app.services.material_blocks.run_budget import CAL3_ESTIMATE, target_estimate_policy
+    if frozen_limits and frozen_limits.get('estimate_policy') == CAL3_ESTIMATE:
+        from app.services.patient_record_models import resolve_skill_run_model
+        policy = target_estimate_policy(resolve_skill_run_model(host_conn), thinking_mode='disabled')
+        frozen_limits = dict(frozen_limits, estimate_policy=policy)
+        version_meta["_runtime_limits"] = frozen_limits
+    apply_budget(loop_budget, frozen_limits)
     strategy = _infer_tool_runtime_strategy(
         user_input=user_input,
         runtime_files=runtime_files,
@@ -4513,7 +4527,8 @@ def run_tool_runtime_agent(
                     tool_set=runtime_tool_set, registry=dispatch_ctx.knowledge_receipt_registry,
                     loop_budget=loop_budget, prompt=prompt + ('' if items_contract is not None else evidence_prompt(version_meta)), user_input=user_input,
                     cancelled=lambda: _general_run_cancel_requested(host_conn, run_id),
-                    **(dict(findings_enabled=record_findings_active) if input_adapter is RecordSkillInput else {}))
+                    **(dict(findings_enabled=record_findings_active, llm_kwargs=llm_kwargs)
+                       if input_adapter is RecordSkillInput else {}))
                 dispatch_ctx.decision_record_input = record_input
                 if items_contract is not None:
                     table_rows.bind_items(record_input,version_meta.get('skill_version_id'))
@@ -4757,6 +4772,7 @@ def run_tool_runtime_agent(
             text_source_corrected = False
             record_source_reminders = 0
             rejected_report_digest = None
+            format_repair_pending = format_repair_round = format_repair_used = False
             record_original_read = False
             from app.services.tool_runtime.general_skill_text import SOURCE_TOOLS, declared_source_tools
             from app.services.tool_runtime.patient_record_tool_catalog import PATIENT_RECORD_TOOL_NAMES
@@ -5089,6 +5105,8 @@ def run_tool_runtime_agent(
                     submission_tool=decision_tool_name,
                     fact_ids=list(decision_session.schema()['function']['parameters']['properties']['inputs']['properties'])))
             for round_idx in range(0 if patient_report_bound and not record_skill_loop else max_steps + 6):
+                format_repair_round = format_repair_pending
+                format_repair_pending = False
                 if section_active:
                     output_text=''
                 if _general_run_cancel_requested(host_conn, run_id):
@@ -5204,6 +5222,9 @@ def run_tool_runtime_agent(
                 )
                 try:
                     effective_llm_kwargs = dict(llm_kwargs)
+                    if format_repair_round:
+                        round_tool_schemas = []
+                        effective_llm_kwargs.update(response_format={'type': 'json_object'}, single_attempt=True)
                     if next_tool_response_max_tokens is not None:
                         effective_llm_kwargs["max_tokens"] = next_tool_response_max_tokens
                         next_tool_response_max_tokens = None
@@ -5246,9 +5267,15 @@ def run_tool_runtime_agent(
                     # bypass the provider wrapper's validation marker.
                     response = validate_tool_call_response(response)
                 except ToolLoopBudgetExceeded as exc:
+                    if exc.reason == 'estimate_policy_drift':
+                        raise
                     budget_stop_reason = exc.reason
                     break
                 except httpx.HTTPStatusError as exc:
+                    if format_repair_round and not find_quota_error(exc):
+                        from app.llm.request_options import json_object_format_rejected
+                        budget_stop_reason = 'response_format_rejected' if json_object_format_rejected(exc) else 'provider_error'
+                        break
                     # The provider wrapper already retried 5xx and never retries
                     # 4xx. Once earlier rounds were delivered, close through the
                     # same bounded finalize as a budget stop instead of
@@ -5260,7 +5287,15 @@ def run_tool_runtime_agent(
                     trace_steps.append(dict(tool='model_provider_error', round=round_idx + 1,
                         error=audit_error_text(exc), disposition='bounded_finalize', timestamp=utc_now_iso()))
                     break
+                except (httpx.TransportError, TimeoutError):
+                    if not format_repair_round:
+                        raise
+                    budget_stop_reason = 'provider_error'
+                    break
                 except ToolCallProtocolError as exc:
+                    if format_repair_round:
+                        budget_stop_reason = 'report_output_truncated' if exc.finish_reason == 'length' else 'protocol_error'
+                        break
                     if table_rows is not None and exc.finish_reason == 'length':
                         record_output_limit(dict(usage=exc.usage), effective_llm_kwargs.get('max_tokens'))
                         table_submit_only = True
@@ -5362,6 +5397,9 @@ def run_tool_runtime_agent(
                 tool_calls = response.get("tool_calls") or []
                 items_submission_ready = False
                 content = str(response.get("content") or "").strip()
+                if format_repair_round and tool_calls:
+                    budget_stop_reason = 'protocol_error'
+                    break
                 if section_active and not tool_calls and str(response.get('finish_reason') or '').lower() != 'length':
                     try: direct = json.loads(content)
                     except (ValueError,TypeError): direct = None
@@ -5576,28 +5614,50 @@ def run_tool_runtime_agent(
                             output_text = patient_report['output']
                             break
                         patient_report = record_input.finish(content)
+                        needs_report_repair = patient_report['status'] != 'success' or patient_report.get('repair_required')
                         repair_stop = 'max_rounds'
-                        if (patient_report['status'] != 'success' or patient_report.get('repair_required')) and round_idx < max_steps + 4:
+                        if needs_report_repair and (format_repair_round or round_idx < max_steps + 4):
                             digest = _record_report_digest(content)
-                            if digest != rejected_report_digest:
+                            if digest == rejected_report_digest:
+                                # #1617: another request would resend the same rejected candidate.
+                                repair_stop = 'report_repeated_invalid'
+                                trace_steps.append(dict(tool='patient_record_report_repair_stopped', round=round_idx+1,
+                                    reason=repair_stop, output_hash=digest[:16]))
+                            elif format_repair_round:
+                                repair_stop = 'report_format_invalid'
+                                trace_steps.append(dict(tool='patient_record_report_repair_stopped', round=round_idx+1,
+                                    reason=repair_stop, rejections=patient_report['audit']['rejections']))
+                            else:
                                 rejected_report_digest = digest
-                                messages.extend([{'role':'assistant', 'content':content}, _record_report_repair_message(patient_report)])
+                                format_shape = None
+                                if record_findings_active and patient_report.get('format_repair_only') and not format_repair_used:
+                                    _, _, locator = record_input.findings_closeout_pending()
+                                    if locator is None or 'patient_record_read_original' not in _tool_names_from_schemas(round_tool_schemas):
+                                        from app.services.patient_record_result_contract import report_shape
+                                        shape = report_shape(record_input.context)
+                                        if ledger_mode == 'not_applicable':
+                                            shape.pop('ledger')
+                                        format_shape = {k: value if k == 'encounter_ref' else [] for k, value in shape.items()}
+                                        format_repair_pending = format_repair_used = True
+                                messages.extend([{'role':'assistant', 'content':content},
+                                    _record_report_repair_message(patient_report, format_shape=format_shape)])
                                 trace_steps.append(dict(tool='patient_record_report_repair', round=round_idx+1,
+                                    **({'mode': 'json_object'} if format_repair_pending else {}),
                                     rejections=patient_report['audit']['rejections']))
                                 continue
-                            # The same rejected report came back unchanged: more repair
-                            # rounds only resend it. Close through the existing path.
-                            repair_stop = 'report_repeated_invalid'
-                            trace_steps.append(dict(tool='patient_record_report_repair_stopped', round=round_idx+1,
-                                reason=repair_stop, output_hash=digest[:16]))
                         if patient_report.get('repair_required'):
                             patient_report = record_input.finish(content, terminal=True, stop_reason=repair_stop)
                         if _general_run_cancel_requested(host_conn, run_id):
                             return _cancelled_result()
+                        # The final review can still flag saved entries after an
+                        # unsuccessful format repair, without asking for another draft.
                         challenge = (report_review.challenge(patient_report)
                                      if report_review is not None and patient_report['status'] == 'success'
+                                     and not (format_repair_round and needs_report_repair)
                                      and round_idx < max_steps + 4 else None)
                         if challenge:
+                            if format_repair_round:
+                                messages.append({'role':'assistant', 'content':content})
                             messages.append({'role':'user', 'content':json.dumps({
                                 'instruction':('独立复核发现下列问题条目与技能规则或所引原文矛盾。逐条按规则重判：'
                                     '规则支持的保留，并在推理中写明适用的规则原文；规则不支持的删除，或改写为notes说明需人工核对。'
@@ -6022,6 +6082,27 @@ def run_tool_runtime_agent(
                     and not _is_default_agent_chat_substrate(version_meta))
                 repeat_notice = None
                 finding_notices = []
+                finding_closeout_notice = None
+
+                def defer_findings_closeout(trigger):
+                    nonlocal finding_closeout_notice
+                    pending, readable, locator = record_input.findings_closeout_pending()
+                    if not pending:
+                        return False
+                    can_read = 'patient_record_read_original' in _tool_names_from_schemas(round_tool_schemas)
+                    reason = ('read_tool_unavailable' if not can_read else
+                              'no_readable_location' if locator is None else 'required_material_pending')
+                    trace_steps.append(dict(step='findings_closeout_coverage', trigger=trigger,
+                        pending_count=pending, readable_count=readable if can_read else 0, reason=reason))
+                    if not can_read or locator is None:
+                        return False
+                    finding_closeout_notice = dict(role='system', content=(
+                        '[宿主收尾核对] 仍有显式必需原文待送达，本轮不关闭读取工具。'
+                        '先使用本批已返回的原文；如仍缺原文，优先沿对应续读回执读取，'
+                        f'或调用 patient_record_read_original {json.dumps(locator, ensure_ascii=False)}。'
+                        '补齐后再调用 finish_findings；无需重复保存未变化的发现。'))
+                    return True
+
                 if len(tool_calls) == 1 and not (record_findings_active
                         and (tool_calls[0].get('function', {}).get('name') == 'record_finding'
                              or tool_calls[0].get('function', {}).get('name') == 'patient_record_read_original'
@@ -6269,6 +6350,15 @@ def run_tool_runtime_agent(
                         trace_steps.append(dict(tool='tool_call_repeat_stop', repeated_tool=tool_name,
                             repeat_count=tool_payload['retry_count'], repeat_kind='reference_package_unavailable',
                             disposition='submit_only_finalize'))
+                    # Check before record_finding can reset the block count. Let
+                    # the batch drain before deciding whether to stop for it.
+                    can_complete_findings = not budget_stop_reason and finding_required_blocks < 3
+                    finish_deferred = (record_findings_active and tool_name == 'finish_findings'
+                        and tool_payload.get('ok') is True and can_complete_findings
+                        and defer_findings_closeout('finish_findings'))
+                    if finish_deferred:
+                        tool_payload = dict(ok=False, tool='finish_findings',
+                            error_code='REQUIRED_MATERIAL_PENDING', notice='请按宿主收尾核对提示补读后再提交。')
                     failed_payload = (tool_payload.get('status') in ('missing', 'failed', 'error')
                                       or tool_payload.get('ok') is False)
                     if tool_name in record_original_tools and not failed_payload:
@@ -6279,7 +6369,7 @@ def run_tool_runtime_agent(
                         or tool_payload.get('results') == [] and 'reason_codes' in tool_payload))
                     if record_findings_active and not failed_payload:
                         if tool_name == 'finish_findings':
-                            if not budget_stop_reason:
+                            if can_complete_findings:
                                 budget_stop_reason = 'findings_complete'
                                 trace_steps.append(dict(step='findings_complete_submit', trigger='finish_findings',
                                     stop_reason=budget_stop_reason, disposition='submit_only_finalize'))
@@ -6290,11 +6380,17 @@ def run_tool_runtime_agent(
                                 if finding_result.get('ok'):
                                     unchanged_findings_count = (unchanged_findings_count + 1
                                         if finding_result.get('unchanged') is True else 0)
-                            if unchanged_findings_count >= 3 and not budget_stop_reason:
-                                budget_stop_reason = 'findings_complete'
-                                trace_steps.append(dict(step='findings_complete_submit', trigger='unchanged_findings',
-                                    unchanged_count=unchanged_findings_count,
-                                    stop_reason=budget_stop_reason, disposition='submit_only_finalize'))
+                            if unchanged_findings_count >= 3 and can_complete_findings:
+                                if defer_findings_closeout('unchanged_findings'):
+                                    tool_payload = dict(tool_payload, notice='发现已保存，请按宿主收尾核对提示补读。')
+                                    if 'results' in tool_payload:
+                                        tool_payload['results'] = [dict(row, notice=tool_payload['notice'])
+                                            if row.get('ok') else row for row in tool_payload['results']]
+                                else:
+                                    budget_stop_reason = 'findings_complete'
+                                    trace_steps.append(dict(step='findings_complete_submit', trigger='unchanged_findings',
+                                        unchanged_count=unchanged_findings_count,
+                                        stop_reason=budget_stop_reason, disposition='submit_only_finalize'))
                         else:
                             # Failed tools do not break a streak of unchanged findings.
                             unchanged_findings_count = 0
@@ -6319,9 +6415,9 @@ def run_tool_runtime_agent(
                                         repeat_count=repeats, disposition='submit_only_finalize'))
                         empty_tool_calls[empty_signature] = dict(tool_payload)
 
-                    if ((record_input is not None or table_rows is not None)
-                            and (tool_payload.get('status') in ('missing', 'failed', 'error')
-                                 or tool_payload.get('ok') is False)):
+                    if finish_deferred:
+                        incomplete_tool_calls.pop(call_signature, None)
+                    elif (record_input is not None or table_rows is not None) and failed_payload:
                         if not repeated_in_round:
                             incomplete_tool_calls[call_signature] = previous_incomplete + 1
                         if previous_incomplete:
@@ -6549,6 +6645,8 @@ def run_tool_runtime_agent(
                 messages.extend(finding_notices)
                 if budget_stop_reason:
                     break
+                if finding_closeout_notice is not None:
+                    messages.append(finding_closeout_notice)
                 if capability_discovery_diverted_this_round:
                     capability_decision_retries += 1
                     if capability_decision_retries > 1:
@@ -6675,6 +6773,17 @@ def run_tool_runtime_agent(
             else:
                 if not patient_report_bound or record_skill_loop:
                     budget_stop_reason = "model_attempt_cap" if section_active else "max_rounds"
+
+            if format_repair_round and budget_stop_reason:
+                if _general_run_cancel_requested(host_conn, run_id):
+                    return _cancelled_result()
+                # This was the scheduled correction round. Preserve accepted content
+                # through the existing degradation path without a closing model call.
+                trace_steps.append(dict(tool='patient_record_report_repair_stopped', round=round_idx+1,
+                    reason=budget_stop_reason))
+                patient_report = record_input.finish('', terminal=True, stop_reason=budget_stop_reason,
+                    failure_reason=budget_stop_reason)
+                budget_stop_reason = None
 
             if section_active and budget_stop_reason:
                 table_output_stop_reason = table_output_stop_reason or budget_stop_reason

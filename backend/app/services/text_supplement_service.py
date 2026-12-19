@@ -1112,6 +1112,9 @@ def build_text_repair(conn, row: dict, base_ir: dict, repair: dict, payload: dic
     from app.parsing.text_layer_audit import _unmappable_text_layer_pages
 
     source_path = require_local_path(row)
+    expected_sha256 = str(repair["source_file_sha256"]).removeprefix("sha256:")
+    if hashlib.sha256(source_path.read_bytes()).hexdigest() != expected_sha256:
+        raise SupplementError("supplement_source_file_changed", 409)
     geometry = _pdf_text_geometry(source_path)
     for page in _unmappable_text_layer_pages(source_path, set(geometry)):
         geometry[page]["text_layer_unmappable"] = True
@@ -1568,6 +1571,7 @@ def rollback_preview(conn, row: dict, user, target_pair: dict, expected_active_p
             parse_run_id=target_pair["parse_run_id"],
             projection=projection,
             write_token=projection_row["write_token"],
+            require_verified_local=True,
         )
     except CanonicalIngestError as exc:
         if exc.code not in _ROLLBACK_RETRIEVAL_UNAVAILABLE_CODES:
@@ -1673,7 +1677,13 @@ def retry(conn, row: dict, user, draft_id: str) -> dict:
 def reparse_preflight(conn, row: dict, intent: str) -> dict:
     if intent not in {"library_reprocess", "mineru_rebuild", "kb_reparse"}:
         raise SupplementError("supplement_reparse_intent_invalid")
-    effective = effective_operations(current_bundle(conn, row)["document_ir"]) if row.get("active_parse_run_id") else []
+    active_ir = current_bundle(conn, row)["document_ir"] if row.get("active_parse_run_id") else {}
+    effective = effective_operations(active_ir)
+    page_repairs = dict(active_ir.get("page_repair_manifest") or {})
+    for block in active_ir.get("blocks", []):
+        proof = (block.get("source_ref") or {}).get("page_text_repair")
+        if proof and str(block["page_no"]) not in page_repairs:
+            page_repairs[str(block["page_no"])] = proof
     info = {
         "doc_id": row["doc_id"],
         "file_id": row["source_file_id"],
@@ -1683,11 +1693,19 @@ def reparse_preflight(conn, row: dict, intent: str) -> dict:
         "effective_count": len(effective),
         "effective_manifest_hash": canonical_hash(effective),
         "source_file_sha256": row.get("file_sha256"),
-        "requires_confirmation": bool(effective),
+        "requires_confirmation": bool(effective or page_repairs),
     }
+    if page_repairs:
+        info["reviewed_page_count"] = len(page_repairs)
+        info["reviewed_pages_sha256"] = canonical_hash(page_repairs)
     info["ack_hash"] = canonical_hash(info)
+    warnings = []
+    if effective:
+        warnings.append(f"{len(effective)}处正文补录")
+    if page_repairs:
+        warnings.append(f"{len(page_repairs)}页已核对的正文或表图")
     info["message"] = (
-        f"这份文件有{len(effective)}处正文补录。本次重新解析不会自动带入，请确认后重新定位并核对。" if effective else ""
+        f"这份文件有{'及'.join(warnings)}。本次重新解析不会自动带入，请确认后重新定位并核对。" if warnings else ""
     )
     return info
 
@@ -1711,8 +1729,13 @@ def guard_reparse(
     )
     if not row or not row.get("active_parse_run_id"):
         return None
-    # No private rows means this feature has never touched this document.
-    touched = fetch_one(conn, "SELECT draft_id FROM text_supplement_drafts WHERE doc_id=%s LIMIT 1", (doc_id,))
+    touched = fetch_one(conn, """
+        SELECT draft_id AS evidence_id FROM text_supplement_drafts WHERE doc_id=%s
+        UNION ALL
+        SELECT repair_id AS evidence_id FROM document_structure_repairs
+        WHERE source_document_id=%s AND repair_kind='page_text'
+        LIMIT 1
+        """, (doc_id, doc_id))
     if not touched:
         return None
     info = reparse_preflight(conn, row, intent)

@@ -10,6 +10,7 @@ from typing import Any
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from app.services.document_distillation_scope import canonical_hash, sha256_uri
+from app.services.document_structure_contract import page_order_at
 
 BBOX_SPACE = "page_image_normalized_1000/v1"
 CONFIRMATION_SCHEMA = "text-supplement-confirmation/v1"
@@ -671,6 +672,8 @@ def apply_operations(base_ir: dict, operations: list[dict], *, pdf_geometry: dic
     """Apply against one frozen base, right-to-left so codepoint ranges never drift."""
     validate_batch(base_ir, operations)
     ir = copy.deepcopy(base_ir)
+    if not operations:
+        return ir
     blocks = {b["block_id"]: b for b in ir.get("blocks") or []}
     # Use the document parser's existing prose kind (MinerU emits text_segment).
     # Inventing "paragraph" here would expose an otherwise ordinary body unit.
@@ -834,24 +837,20 @@ def apply_operations(base_ir: dict, operations: list[dict], *, pdf_geometry: dic
                     role_hint="body",
                     text_supplement_created_by_operation=last_heading,
                 )
+                if not any(s.get("origin") == "original" for s in group):
+                    new_block.pop("source_item_id", None)
                 _set_segments(new_block, group)
                 inserted.append((unit_id, i + 1, new_block))
         else:
             _set_segments(b, segments)
     # Order actual objects before assigning integer positions. Restored blocks can
     # replace a title that had consumed both old block IDs; they must not be lost.
-    pages = {int(b.get("page_no") or 0) for b in blocks.values()}
-    pages.update(
-        int(p)
-        for key in ("tables", "figures")
-        for item in ir.get(key) or []
-        for p in item.get("page_numbers") or [item.get("page_no") or 0]
-    )
-    pages.update(p["page_no"] for p in operations)
+    pages = {p["page_no"] for p in operations}
     structures = [*(ir.get("tables") or []), *(ir.get("figures") or [])]
     visual_block_owners = {
         bid: owner for bid, block in blocks.items()
-        if (owner := _visual_block_owner(block, structures)) is not None
+        if block.get("page_no") in pages
+        and (owner := _visual_block_owner(block, structures)) is not None
     }
     for page in sorted(pages):
         entries = []
@@ -874,12 +873,14 @@ def apply_operations(base_ir: dict, operations: list[dict], *, pdf_geometry: dic
                     and b["block_id"] not in visual_block_owners and b.get("text")):
                 entries.append(((float(b.get("page_order_index") or 0), 0), b))
         for index, (_, b) in enumerate(sorted(entries, key=lambda item: item[0])):
-            b["page_order_index"] = index
-            if "page_order_index_by_page" in b:
-                b["page_order_index_by_page"] = {
-                    **{str(k): v for k, v in b["page_order_index_by_page"].items()},
-                    str(page): index,
-                }
+            if "table_id" in b or "page_order_index_by_page" in b:
+                page_orders = b.get("page_order_index_by_page") or {}
+                if index != page_order_at(b, page):
+                    page_key = page if isinstance(next(iter(page_orders), ""), int) else str(page)
+                    b["page_order_index_by_page"] = {**page_orders, page_key: index}
+            # The table-level anchor is shared by evidence on multiple pages.
+            if "table_id" not in b:
+                b["page_order_index"] = index
             if "block_id" in b:
                 # Blocks use document reading order; tables have their own
                 # ordinal sequence (used to prove continuation adjacency).
@@ -891,13 +892,23 @@ def apply_operations(base_ir: dict, operations: list[dict], *, pdf_geometry: dic
     # between the object and its caption during page-order normalization.
     for bid, owner in visual_block_owners.items():
         block = blocks[bid]
-        page_orders = owner.get("page_order_index_by_page") or {}
-        block["page_order_index"] = page_orders.get(
-            str(block["page_no"]), page_orders.get(block["page_no"], owner.get("page_order_index")))
-    ir["blocks"] = sorted(
-        (b for b in blocks.values() if b.get("text") or b.get("block_kind") in {"figure", "image", "table"}),
-        key=lambda b: (int(b.get("page_no") or 0), b.get("page_order_index", 0)),
-    )
+        block["page_order_index"] = page_order_at(owner, block["page_no"])
+    edited_blocks = {page: [] for page in sorted(pages)}
+    for b in blocks.values():
+        if b.get("page_no") in pages and (b.get("text") or b.get("block_kind") in {"figure", "image", "table"}):
+            edited_blocks[b["page_no"]].append(b)
+    for page_blocks in edited_blocks.values():
+        page_blocks.sort(key=lambda b: b.get("page_order_index", 0))
+    ordered_blocks = []
+    for b in ir.get("blocks") or []:
+        if b.get("page_no") in pages:
+            ordered_blocks.extend(edited_blocks.pop(b["page_no"], ()))
+        else:
+            ordered_blocks.append(b)
+    # A page with only a first-class visual object may have no original block.
+    for page_blocks in edited_blocks.values():
+        ordered_blocks.extend(page_blocks)
+    ir["blocks"] = ordered_blocks
     ir[MANIFEST_KEY] = manifest
     ir["text_supplement_inverse_markers"] = {
         **(ir.get("text_supplement_inverse_markers") or {}),
@@ -905,6 +916,8 @@ def apply_operations(base_ir: dict, operations: list[dict], *, pdf_geometry: dic
     }
 
     for b in ir["blocks"]:
+        if b.get("page_no") not in pages:
+            continue
         if b.get("text_supplement_segments"):
             from app.services.document_mineru_ir_service import source_bound_quality_issues
 
@@ -1068,9 +1081,8 @@ def validate_segmented_source(block: dict, ir: dict) -> None:
 def retrieval_source_boundary(block: dict) -> dict | None:
     """The same position/text receipt for every source-bound body block.
 
-    Parser item identity and confirmation authority are internal IR concerns.
-    Retrieval carries the ordinary source-bound admission shape; the server
-    replays its position against the immutable IR before delivering evidence.
+    Retrieval carries the source-bound admission shape and existing parser item
+    identity. The server replays it against the immutable IR before delivery.
     This does not claim a fresh OCR run or replace the internal source proof.
     """
     proof = block.get("source_boundary_receipt")
@@ -1100,8 +1112,18 @@ def retrieval_source_boundary(block: dict) -> dict | None:
         "bbox": _valid_normalized_bbox(block.get("bbox")),
         "bbox_space": "mineru_normalized_1000",
         "source_file_sha256": proof.get("source_file_sha256"),
+        **({"source_item_id": block["source_item_id"]} if block.get("source_item_id") else {}),
         "parser_text_hash": sha256_uri(str(block.get("text") or "")),
         "verifier_engine": None,
         "source_fragment_coverage_status": "complete",
         "quality_issues": sorted(issues),
     }
+
+
+def retrieval_source_boundary_matches(block: dict, receipt: dict | None) -> bool:
+    expected = retrieval_source_boundary(block)
+    if (expected and expected.get("contract_version") == "mineru_source_bound/v1"
+            and receipt is not None and "source_item_id" not in receipt):
+        # Deployed projection receipts can predate item identity in this shape.
+        expected.pop("source_item_id", None)
+    return receipt == expected

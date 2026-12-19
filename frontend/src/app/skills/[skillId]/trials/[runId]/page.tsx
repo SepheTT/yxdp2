@@ -19,9 +19,10 @@ import { useAuth } from "@/lib/auth-context";
 import { generalRunKnowledgeSourceOwner } from "@/lib/knowledge-source-preview";
 import { getRunResultStatus } from "@/lib/run-result-status";
 import { normalizeStudioReturnHref } from "@/lib/skill-studio-navigation";
+import { providerQuotaMessage } from "@/lib/provider-quota-message";
 
 function trialFailureReason(error: string, stage?: string | null) {
-  if (stage === "provider_quota_exhausted") return "试跑已暂停，请联系管理员检查运行额度。";
+  if (stage === "provider_quota_exhausted") return providerQuotaMessage(error);
   const code = /^[a-z][a-z0-9_]+(?=:|$)/i.exec(error)?.[0];
   if (code) {
     const message = savedVersionPreviewErrorMessage(code);
